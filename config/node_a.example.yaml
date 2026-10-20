@@ -1,0 +1,60 @@
+# Node A: hub at the cat's main bed. Copy to node_a.yaml and edit.
+node:
+  id: node_a
+  role: hub
+  cat_name: ""          # used in alerts and the dashboard
+
+mqtt:
+  host: 127.0.0.1       # Node A runs the Mosquitto broker
+  port: 1883
+  topic_prefix: catguard
+
+camera:
+  resolution: [1280, 720]
+  fps: 15
+  detect_every_n_frames: 10     # cat detection runs at ~1.5 fps; breathing uses full fps on a crop
+
+ir_light:
+  gpio: 18              # hardware PWM, through the D4184 MOSFET module
+  pwm_hz: 1000
+  duty_night: 0.4       # start here; raise only until the NoIR image is usable
+  lux_threshold: 15     # below this (Sense HAT) the room counts as dark
+
+pan_tilt:
+  pan_gpio: 12
+  tilt_gpio: 13
+  pan_limits_deg: [40, 140]      # soft limits so the camera never faces a window or the LED
+  tilt_limits_deg: [60, 120]
+  settle_seconds: 30             # wait after the cat lies down before re-aiming
+
+sensors:
+  sense_hat: true
+  ens160_aht21: true
+  i2c_bus: 1
+
+buzzer:
+  gpio: 17
+
+microphone:
+  device: default
+  sample_rate: 16000
+  noise_event_db: 12    # rise above the rolling floor that counts as an event
+
+storage:
+  db_path: data/catguard.db
+  keep_rest_clips: true
+  clip_seconds: 30
+  clip_dir: data/clips
+
+baseline:
+  warmup_days: 14       # alerts stay off until this much normal data exists
+  drift_days: 3         # change must persist this many days to count as sustained
+
+alerts:
+  telegram_bot_token: ""
+  telegram_chat_id: ""
+  quiet_hours: ["23:00", "07:00"]   # LED dimmed, buzzer off
+
+web:
+  host: 0.0.0.0
+  port: 8080

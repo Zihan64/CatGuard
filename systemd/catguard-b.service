@@ -1,0 +1,14 @@
+[Unit]
+Description=CatGuard Node B (satellite)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/CatGuard
+ExecStart=/home/pi/CatGuard/.venv/bin/python -m nodes.node_b
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

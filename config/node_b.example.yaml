@@ -1,0 +1,40 @@
+# Node B: satellite at the cat's second sleeping spot. Copy to node_b.yaml and edit.
+node:
+  id: node_b
+  role: satellite
+
+mqtt:
+  host: catguard-a.local   # Node A's hostname on the home network
+  port: 1883
+  topic_prefix: catguard
+
+camera:
+  resolution: [1280, 720]
+  fps: 15
+  detect_every_n_frames: 10
+
+ir_light:
+  gpio: 18
+  pwm_hz: 1000
+  duty_night: 0.4
+  exposure_dark_threshold: 0.8   # Node B has no light sensor; uses camera exposure gain instead
+
+tilt:
+  gpio: 12
+  limits_deg: [60, 120]
+  settle_seconds: 30
+
+sensors:
+  bme280: true
+  bme280_address: 0x76
+  i2c_bus: 1
+
+microphone:
+  device: default
+  sample_rate: 16000
+  noise_event_db: 12
+
+storage:
+  keep_rest_clips: true
+  clip_seconds: 30
+  clip_dir: data/clips

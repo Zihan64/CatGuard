@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+
+# Local config and secrets
+config/node_a.yaml
+config/node_b.yaml
+.env
+
+# Data recorded on the nodes (never commit video of someone's home)
+data/
+clips/
+*.db
+*.sqlite
+
+# Models
+models/*.tflite
+models/*.onnx
+models/*.pt
+
+# OS / editors
+.DS_Store
+.vscode/

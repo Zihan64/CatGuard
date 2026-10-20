@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CatGuard</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0; padding: 24px; background: #0f2446; color: #eef3fa; }
+    h1 { font-size: 1.6rem; margin: 0 0 16px; }
+    .card { background: #1b3b6b; border-radius: 14px; padding: 18px; margin-bottom: 14px; }
+    .status { font-size: 1.1rem; font-weight: 600; }
+    .muted { color: #a9bddb; font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+  <h1>CatGuard</h1>
+  <div class="card"><div class="status" id="status">…</div><div class="muted">Is the cat sleeping like itself?</div></div>
+  <div class="card"><div class="muted">Last 24 hours</div><div id="summary">Loading…</div></div>
+  <div class="card"><div class="muted">14-day trend</div><div id="history">Coming soon</div></div>
+  <script>
+    fetch("/api/summary").then(r => r.json()).then(d => {
+      document.getElementById("status").textContent = d.status.toUpperCase();
+      document.getElementById("summary").textContent = d.note;
+    });
+  </script>
+</body>
+</html>

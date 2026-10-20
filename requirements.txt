@@ -1,0 +1,17 @@
+# Runtime (on the Raspberry Pi 5 nodes)
+# picamera2 and OpenCV come from apt: sudo apt install python3-picamera2 python3-opencv
+numpy>=1.26
+paho-mqtt>=2.0
+flask>=3.0
+pyyaml>=6.0
+gpiozero>=2.0
+sense-hat>=2.6            # Node A only
+adafruit-circuitpython-ens160   # Node A air quality
+adafruit-circuitpython-ahtx0    # Node A temperature/humidity (AHT21)
+adafruit-circuitpython-bme280   # Node B
+sounddevice>=0.4
+python-telegram-bot>=21
+tflite-runtime; platform_machine == "aarch64"
+
+# Training (off-device, see training/README.md)
+# torch, torchvision, scikit-learn, pandas
