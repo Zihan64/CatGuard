@@ -1,7 +1,6 @@
 # CatGuard
 
-> **Status: in development.** CatGuard is our final project for EE 497 (Embedded Systems
-> Application Development) at Penn State, Fall 2026. This repository holds the project
+> **Status: in development.
 > framework while we build it. Trained models, mount files, evaluation results and a
 > write-up will be published here when the project is complete (target: December 2026).
 
