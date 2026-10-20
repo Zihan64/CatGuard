@@ -88,8 +88,7 @@ pip install -r requirements.txt
 
 ## Team
 
-Zihan Zhao (perception and models) and Aditya Mitra (hardware and system).
-Instructor: Dr. Xiaozhen Wang, Penn State EE 497.
+Zihan Zhao and Aditya Mitra, Penn State University
 
 ## License
 
