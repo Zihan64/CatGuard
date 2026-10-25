@@ -1,27 +1,66 @@
-"""Node A entry point: hub at the main bed.
+"""Node A: hub at the main bed.
 
-Loop (sketch):
-    frame -> detector (every N frames) -> rest classifier -> breathing (while resting)
-          -> bout tracker -> SQLite
-    env sensors + mic -> environment log -> SQLite
-    MQTT from Node B -> same tables, tagged node_b
-    nightly: baseline -> anomaly -> context check -> alert (LED, Telegram)
-    joystick press -> acknowledge -> buzzer chirp
+Runs its own vision loop and sensors, collects Node B's messages over MQTT, and serves the
+dashboard. Later milestones add sleep bouts, the per-cat baseline, the anomaly score and
+the context check on top of the state collected here.
+
+    python -m nodes.node_a                      # on the Pi
+    python -m nodes.node_a --mock               # anywhere, no hardware
+    python -m nodes.node_a --video cat.mp4      # real detector on a recorded clip
 """
-import time
+from catguard import runtime
+from catguard.alerts.telegram import Telegram
+from catguard.common.mqtt import Bus
+from catguard.common.state import NodeState
+from catguard.web.app import create_app
 
-from catguard.common import config, log
+get = runtime.get
 
 
-def main(cfg_path: str = "config/node_a.yaml") -> None:
-    cfg = config.load(cfg_path)
-    logger = log.setup(cfg.node.id)
-    logger.info("CatGuard Node A starting (framework; pipeline not wired yet)")
-    # TODO: build Camera, IRLight, Microphone, EnvSensors, CatDetector, RestClassifier,
-    #       BreathingEstimator, BoutTracker, Baseline, AnomalyDetector, ContextCheck,
-    #       SenseHatUI, Aimer, Buzzer, Bus, db, Telegram, Flask app; then run the loop.
-    while True:
-        time.sleep(1)
+def main() -> None:
+    args = runtime.parse_args("config/node_a.yaml")
+    cfg = runtime.load_config(args)
+    node_id = get(cfg, "node.id", "node_a")
+    state = NodeState()
+
+    # Sense HAT: LED status face + joystick + environment readings share one object.
+    hat_ui = None
+    if get(cfg, "sensors.sense_hat", False) and not args.mock:
+        try:
+            from catguard.actuators.sense_hat_ui import SenseHatUI
+            hat_ui = SenseHatUI()
+            hat_ui.show("normal")
+            hat_ui.on_press(lambda: state.add_event(node_id, "Alert acknowledged (joystick)"))
+        except Exception as exc:
+            runtime.log.warning("Sense HAT UI unavailable: %s", exc)
+
+    ir = runtime.build_ir(cfg, args)
+    env = runtime.build_env(cfg, args, sense=hat_ui.hat if hat_ui else None)
+
+    def on_vision(summary: dict) -> None:
+        state.update(node_id, "vision", summary)
+        if hat_ui:
+            hat_ui.show("cat" if summary["cat_present"] else "normal")
+
+    vision = runtime.build_vision(cfg, args, ir, on_vision)
+    vision.start()
+
+    runtime.every(get(cfg, "sensors.interval_s", 5), lambda: state.update(node_id, "environment", env.read()), "env")
+    runtime.every(10, lambda: state.update(node_id, "status", runtime.pi_status(args)), "status")
+
+    bus = Bus(get(cfg, "mqtt.host", "127.0.0.1"), get(cfg, "mqtt.port", 1883),
+              get(cfg, "mqtt.topic_prefix", "catguard"), node_id)
+    for kind in ("vision", "environment", "status"):
+        bus.subscribe(kind, lambda nid, payload, kind=kind: nid != node_id and state.update(nid, kind, payload))
+
+    telegram = Telegram(get(cfg, "alerts.telegram_bot_token", ""), get(cfg, "alerts.telegram_chat_id", ""))
+    state.add_event(node_id, "Node A started")
+
+    app = create_app(state, vision, node_id, ir=ir, telegram=telegram,
+                     cat_name=get(cfg, "node.cat_name", ""),
+                     peer_stream_url=get(cfg, "web.peer_stream_url", ""),
+                     on_ack=lambda: state.add_event(node_id, "Alert acknowledged (dashboard)"))
+    app.run(host=get(cfg, "web.host", "0.0.0.0"), port=get(cfg, "web.port", 8080), threaded=True)
 
 
 if __name__ == "__main__":

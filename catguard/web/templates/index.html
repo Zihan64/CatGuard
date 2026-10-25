@@ -1,27 +1,194 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>CatGuard</title>
-  <style>
-    body { font-family: system-ui, sans-serif; margin: 0; padding: 24px; background: #0f2446; color: #eef3fa; }
-    h1 { font-size: 1.6rem; margin: 0 0 16px; }
-    .card { background: #1b3b6b; border-radius: 14px; padding: 18px; margin-bottom: 14px; }
-    .status { font-size: 1.1rem; font-weight: 600; }
-    .muted { color: #a9bddb; font-size: 0.9rem; }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CatGuard</title>
+<style>
+  :root {
+    --bg: #0f2446; --card: #1b3b6b; --card2: #163d73; --line: #2a4f86;
+    --ink: #eef3fa; --muted: #a9bddb; --amber: #f5b85c; --mint: #7fd8c6;
+    --good: #5fd38d; --warn: #f5b85c; --bad: #ff7a7a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px;
+           padding: 18px 20px; border-bottom: 1px solid var(--line); }
+  h1 { margin: 0; font-size: 22px; letter-spacing: .3px; }
+  h1 span { color: var(--mint); }
+  .pill { padding: 6px 14px; border-radius: 999px; background: var(--card); font-weight: 600; }
+  .pill.cat { background: #1f4f8f; } .pill.rest { background: #1e5f4a; }
+  .muted { color: var(--muted); font-size: 13px; }
+  main { padding: 16px 20px 28px; display: grid; gap: 16px;
+         grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 1400px; margin: 0 auto; }
+  @media (max-width: 820px) { main { grid-template-columns: 1fr; padding: 12px; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+  .card h2 { margin: 0 0 10px; font-size: 16px; display: flex; align-items: center; gap: 8px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--bad); display: inline-block; }
+  .dot.on { background: var(--good); }
+  .cam { width: 100%; aspect-ratio: 16/9; object-fit: cover; border-radius: 10px; background: #0a1a33; display: block; }
+  .camwrap { position: relative; }
+  .camoff { position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+            color: var(--muted); border-radius: 10px; background: #0a1a33; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 10px 0 0; }
+  dt { color: var(--muted); } dd { margin: 0; font-variant-numeric: tabular-nums; }
+  .big { font-size: 20px; font-weight: 700; }
+  .ok { color: var(--good); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+  button { background: var(--card2); color: var(--ink); border: 1px solid var(--line); border-radius: 10px;
+           padding: 9px 14px; font: inherit; cursor: pointer; }
+  button.active { background: var(--amber); color: #0f2446; border-color: var(--amber); font-weight: 700; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  input[type=range] { flex: 1; min-width: 120px; accent-color: var(--amber); }
+  ul.events { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow: auto; }
+  ul.events li { padding: 6px 0; border-bottom: 1px solid var(--line); }
+  ul.events time { color: var(--muted); margin-right: 8px; font-variant-numeric: tabular-nums; }
+  .wide { grid-column: 1 / -1; }
+  footer { text-align: center; color: var(--muted); font-size: 12px; padding: 0 20px 24px; }
+</style>
 </head>
 <body>
-  <h1>CatGuard</h1>
-  <div class="card"><div class="status" id="status">…</div><div class="muted">Is the cat sleeping like itself?</div></div>
-  <div class="card"><div class="muted">Last 24 hours</div><div id="summary">Loading…</div></div>
-  <div class="card"><div class="muted">14-day trend</div><div id="history">Coming soon</div></div>
-  <script>
-    fetch("/api/summary").then(r => r.json()).then(d => {
-      document.getElementById("status").textContent = d.status.toUpperCase();
-      document.getElementById("summary").textContent = d.note;
-    });
-  </script>
+<header>
+  <h1>Cat<span>Guard</span></h1>
+  <div class="pill" id="overall">Connecting…</div>
+  <div class="muted">Watching {{ cat_name }} · dashboard on {{ node_id }}</div>
+</header>
+
+<main>
+  <section class="card">
+    <h2><span class="dot" id="dot-node_a"></span> Node A · main bed</h2>
+    <div class="camwrap">
+      <img class="cam" src="/stream.mjpg" alt="Node A live camera">
+    </div>
+    <dl id="info-node_a"></dl>
+  </section>
+
+  <section class="card">
+    <h2><span class="dot" id="dot-node_b"></span> Node B · second spot</h2>
+    <div class="camwrap">
+      {% if peer_stream_url %}
+      <img class="cam" id="cam-b" src="{{ peer_stream_url }}" alt="Node B live camera"
+           onerror="document.getElementById('camoff-b').style.display='flex'">
+      {% endif %}
+      <div class="camoff" id="camoff-b" {% if not peer_stream_url %}style="display:flex"{% endif %}>Node B stream unavailable</div>
+    </div>
+    <dl id="info-node_b"></dl>
+  </section>
+
+  <section class="card">
+    <h2>Controls</h2>
+    <div class="muted">IR light (Node A)</div>
+    <div class="row" id="ir-modes">
+      <button data-mode="auto">Auto</button>
+      <button data-mode="on">On</button>
+      <button data-mode="off">Off</button>
+    </div>
+    <div class="row">
+      <span class="muted">Night duty</span>
+      <input type="range" id="duty" min="5" max="100" step="5" value="40">
+      <span id="duty-val">40%</span>
+    </div>
+    <div class="row" style="margin-top:16px">
+      <button id="test-alert">Send test alert to Telegram</button>
+      <span class="muted" id="alert-msg"></span>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Events</h2>
+    <ul class="events" id="events"><li class="muted">No events yet</li></ul>
+  </section>
+</main>
+
+<footer>
+  Activity is a motion-energy heuristic until the trained rest classifier lands. CatGuard flags changes; it does not diagnose.
+</footer>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = (v, unit = '') => (v === null || v === undefined) ? '—' : `${v}${unit}`;
+const hms = s => s >= 3600 ? `${Math.floor(s/3600)}h ${Math.floor(s%3600/60)}m` : s >= 60 ? `${Math.floor(s/60)}m ${s%60}s` : `${s}s`;
+let irMode = 'auto';
+
+function nodeRows(n) {
+  const v = n.vision || {}, e = n.environment || {}, st = n.status || {};
+  const rows = [];
+  if (!n.online) rows.push(['Status', `<span class="bad">offline</span> (last seen ${fmt(n.age_s)} s ago)`]);
+  if (v.cat_present) {
+    const cls = v.activity === 'resting' ? 'ok' : 'warn';
+    const dur = v.activity === 'resting' ? ` for ${hms(v.resting_for_s)}` : '';
+    rows.push(['Cat', `<span class="big ${cls}">${esc(v.activity)}${dur}</span>`]);
+    rows.push(['Confidence', fmt(v.cat_score)]);
+  } else {
+    rows.push(['Cat', `<span class="big muted">not in view</span>`]);
+  }
+  if (v.people) rows.push(['People', `${v.people} in view`]);
+  rows.push(['Vision', `${fmt(v.fps, ' fps')} · detector ${fmt(v.detect_ms, ' ms')}`]);
+  rows.push(['Light', v.ir_duty > 0 ? `IR on · ${Math.round(v.ir_duty*100)}% (${esc(v.ir_mode)})` : `brightness ${fmt(v.brightness)}`]);
+  if (e.temp_c !== undefined) rows.push(['Room', `${e.temp_c} °C · ${fmt(e.rh, '% RH')}`]);
+  if (e.pressure_hpa !== undefined) rows.push(['Pressure', `${e.pressure_hpa} hPa`]);
+  if (e.lux !== undefined) rows.push(['Light sensor', `${e.lux}`]);
+  if (e.aqi !== undefined) rows.push(['Air', `AQI ${e.aqi} · TVOC ${fmt(e.tvoc_ppb, ' ppb')} · eCO₂ ${fmt(e.eco2_ppm, ' ppm')}`]);
+  if (st.cpu_temp_c !== undefined) {
+    const flags = (st.throttle_flags || []).filter(f => f.endsWith('now'));
+    const cls = flags.length ? 'bad' : (st.cpu_temp_c > 75 ? 'warn' : 'ok');
+    rows.push(['Pi', `<span class="${cls}">${fmt(st.cpu_temp_c, ' °C')}${flags.length ? ' · ' + esc(flags.join(', ')) : ''}</span>`]);
+  }
+  return rows.map(([k, val]) => `<dt>${k}</dt><dd>${val}</dd>`).join('');
+}
+
+function render(s) {
+  for (const id of ['node_a', 'node_b']) {
+    const n = s.nodes[id];
+    $(`dot-${id}`).classList.toggle('on', !!(n && n.online));
+    $(`info-${id}`).innerHTML = n ? nodeRows(n) : '<dt>Status</dt><dd class="muted">waiting for first message</dd>';
+  }
+  const seen = Object.entries(s.nodes).filter(([, n]) => n.online && n.vision && n.vision.cat_present);
+  const pill = $('overall');
+  pill.className = 'pill';
+  if (seen.length) {
+    const [id, n] = seen[0];
+    const resting = n.vision.activity === 'resting';
+    pill.classList.add(resting ? 'rest' : 'cat');
+    pill.textContent = `Cat ${resting ? 'resting' : 'active'} at ${id === 'node_a' ? 'Node A' : 'Node B'}`;
+  } else {
+    pill.textContent = 'Cat not in view';
+  }
+  $('events').innerHTML = s.events.length ? s.events.map(ev =>
+    `<li><time>${new Date(ev.ts*1000).toLocaleTimeString()}</time><b>${esc(ev.node)}</b> ${esc(ev.text)}</li>`).join('')
+    : '<li class="muted">No events yet</li>';
+  $('test-alert').disabled = !s.telegram_enabled;
+  if (!s.telegram_enabled) $('alert-msg').textContent = 'Add a bot token in config to enable';
+  const a = s.nodes.node_a;
+  if (a && a.vision && a.vision.ir_mode) irMode = a.vision.ir_mode;
+  document.querySelectorAll('#ir-modes button').forEach(b => b.classList.toggle('active', b.dataset.mode === irMode));
+}
+
+async function poll() {
+  try { render(await (await fetch('/api/state')).json()); }
+  catch (e) { $('overall').textContent = 'Dashboard offline'; }
+}
+setInterval(poll, 1000); poll();
+
+async function post(url, body) {
+  const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
+  return r.json();
+}
+document.querySelectorAll('#ir-modes button').forEach(b => b.onclick = async () => {
+  irMode = b.dataset.mode;
+  await post('/api/ir', {mode: irMode, duty: $('duty').value / 100});
+  poll();
+});
+$('duty').oninput = () => $('duty-val').textContent = `${$('duty').value}%`;
+$('duty').onchange = () => post('/api/ir', {mode: irMode, duty: $('duty').value / 100});
+$('test-alert').onclick = async () => {
+  $('alert-msg').textContent = 'Sending…';
+  const r = await post('/api/test_alert');
+  $('alert-msg').textContent = r.ok ? 'Sent ✓' : (r.error || 'Failed');
+  poll();
+};
+</script>
 </body>
 </html>

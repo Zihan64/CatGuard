@@ -1,8 +1,8 @@
 # CatGuard
 
-> **Status: in development.
-> framework while we build it. Trained models, mount files, evaluation results and a
-> write-up will be published here when the project is complete (target: December 2026).
+> **Status: in development.** The code here is the working framework while we build it.
+> Trained models, mount files, evaluation results and a write-up will be published here
+> when the project is complete (target: December 2026).
 
 CatGuard is a contactless monitor that watches a cat's sleep to catch health problems early.
 Two Raspberry Pi 5 nodes sit beside the cat's favourite sleeping spots, track when and how the
@@ -57,32 +57,70 @@ systemd/             service units for unattended operation
 hardware/            BOM, wiring, placement, mount files
 ```
 
-## Getting started (bring-up)
+## Getting started
+
+### Try it without hardware
+
+Mock mode runs the full pipeline (camera, detector, MQTT, dashboard) with simulated data on
+any machine with Python 3.10+. Running both nodes also needs an MQTT broker on `localhost:1883`.
+
+```bash
+pip install numpy opencv-python paho-mqtt flask pyyaml
+python -m nodes.node_a --mock          # dashboard at http://localhost:8080
+python -m nodes.node_b --mock          # optional second node
+```
+
+### On the Raspberry Pi
+
+```bash
+sudo apt install -y python3-picamera2 python3-opencv python3-lgpio mosquitto mosquitto-clients
+python3 -m venv --system-site-packages .venv && source .venv/bin/activate
+pip install -r requirements.txt
+scripts/get_models.sh                  # COCO SSD MobileNet (cat + person)
+cp config/node_a.example.yaml config/node_a.yaml   # on Node A; node_b on Node B
+python -m nodes.node_a                 # Node A: dashboard at http://catguard-a.local:8080
+python -m nodes.node_b                 # Node B: publishes to Node A, stream on :8081
+```
+
+Node A runs the Mosquitto broker. Mosquitto 2 only listens on localhost by default, so add a
+LAN listener (`listener 1883` and `allow_anonymous true`) in `/etc/mosquitto/conf.d/catguard.conf`
+on a trusted home network.
+
+Useful extras:
+
+- `python -m nodes.node_a --video clip.mp4` runs the real detector on a recorded clip.
+- `python scripts/benchmark_detector.py` measures detector latency, fps and CPU temperature on the Pi
+  and writes `data/benchmark.json`.
+
+### Hardware bring-up
 
 Each step has a script in `scripts/`; pass it before moving to the next.
 
 1. Flash Raspberry Pi OS (64-bit) on both nodes, enable SSH and I2C.
-2. `scripts/test_camera.py` — live preview with autofocus.
-3. `scripts/test_i2c.py` — all expected I2C addresses present.
-4. `scripts/test_ir.py` — sweep the IR LED; check with a phone camera.
-5. `scripts/test_servo.py` — sweep servos between soft limits; the Pi must not reset.
-6. `scripts/test_mic.py` — record a few seconds and check the level.
-7. `scripts/test_mqtt.py` — Node B reaches Node A's broker.
-8. Copy `config/node_a.example.yaml` to `config/node_a.yaml` (same for B), fill in the values, and run `python -m nodes.node_a`.
+2. `scripts/test_camera.py`: live preview with autofocus.
+3. `scripts/test_i2c.py`: all expected I2C addresses present.
+4. `scripts/test_ir.py`: sweep the IR LED; check with a phone camera.
+5. `scripts/test_servo.py`: sweep servos between soft limits; the Pi must not reset.
+6. `scripts/test_mic.py`: record a few seconds and check the level.
+7. `scripts/test_mqtt.py`: Node B reaches Node A's broker.
 
-```bash
-sudo apt install -y python3-picamera2 python3-opencv mosquitto
-python3 -m venv --system-site-packages .venv && source .venv/bin/activate
-pip install -r requirements.txt
-```
+## What works today
+
+- Live camera on both nodes (picamera2), with cat and person detection on-device (TFLite).
+- Rest vs. active from motion energy inside the cat's box (placeholder until the trained classifier).
+- Node B → Node A over MQTT (vision, environment, Pi health), with auto-reconnect.
+- Flask dashboard: both live streams, per-node readings, IR control, event log, Telegram test alert.
+- IR light with automatic day/night switching by scene brightness.
+- Sense HAT status LED and joystick acknowledge.
 
 ## Roadmap
 
 - [x] Proposal and hardware request (Sep–Oct 2026)
 - [x] Parts ordered; repository framework
-- [ ] Hardware bring-up on both nodes
-- [ ] Clip recording and labeling; cat detection and rest classifier
-- [ ] End-to-end MVP: track, store, display, alert
+- [x] Two-node pipeline: camera, cat/person detection, MQTT, live dashboard, Telegram
+- [ ] Hardware bring-up: IR light, servos, environment sensors, microphone
+- [ ] Clip recording and labeling; trained rest classifier; breathing rate
+- [ ] Sleep bouts, SQLite history, per-cat baseline, anomaly score
 - [ ] Two weeks of baseline data; context check; accuracy study vs. manual breath counts
 - [ ] Demo video, final report, public release
 

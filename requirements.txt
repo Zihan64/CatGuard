@@ -1,17 +1,17 @@
-# Runtime (on the Raspberry Pi 5 nodes)
-# picamera2 and OpenCV come from apt: sudo apt install python3-picamera2 python3-opencv
-numpy>=1.26
+# Runtime on the Raspberry Pi 5 nodes (Raspberry Pi OS Bookworm, Python 3.11).
+# From apt, not pip:  sudo apt install -y python3-picamera2 python3-opencv python3-lgpio mosquitto mosquitto-clients
+# Create the venv with --system-site-packages so picamera2 and OpenCV are visible.
+numpy>=1.24
 paho-mqtt>=2.0
 flask>=3.0
 pyyaml>=6.0
 gpiozero>=2.0
-sense-hat>=2.6            # Node A only
-adafruit-circuitpython-ens160   # Node A air quality
-adafruit-circuitpython-ahtx0    # Node A temperature/humidity (AHT21)
-adafruit-circuitpython-bme280   # Node B
-sounddevice>=0.4
-python-telegram-bot>=21
-tflite-runtime; platform_machine == "aarch64"
+ai-edge-litert; platform_machine == "aarch64"    # TFLite runtime (tflite-runtime also works)
+sense-hat>=2.6                                    # Node A
+adafruit-blinka                                   # I2C for the Adafruit drivers below
+adafruit-circuitpython-ens160                     # Node A air quality
+adafruit-circuitpython-ahtx0                      # Node A temperature / humidity (AHT21)
+adafruit-circuitpython-bme280                     # Node B
+sounddevice>=0.4                                  # microphone (next milestone)
 
-# Training (off-device, see training/README.md)
-# torch, torchvision, scikit-learn, pandas
+# Laptop / mock mode only needs: numpy opencv-python paho-mqtt flask pyyaml

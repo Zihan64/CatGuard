@@ -1,0 +1,118 @@
+"""Camera -> detector -> activity -> annotated JPEG, in one background thread.
+
+Shared by both nodes. Every second it hands a summary dict to ``on_summary`` (Node A writes it
+into its state, Node B publishes it over MQTT). The latest annotated JPEG is kept for the
+MJPEG stream. Detection runs every ``detect_every`` frames; activity uses every frame.
+"""
+import logging
+import threading
+import time
+
+import cv2
+import numpy as np
+
+log = logging.getLogger("catguard.vision")
+
+GREEN, ORANGE, WHITE = (60, 200, 60), (0, 160, 255), (240, 240, 240)
+
+
+class VisionLoop(threading.Thread):
+    def __init__(self, camera, detector, activity, ir=None, detect_every: int = 3,
+                 on_summary=None, jpeg_quality: int = 70, stream_width: int = 960):
+        super().__init__(daemon=True, name="vision")
+        self.camera, self.detector, self.activity, self.ir = camera, detector, activity, ir
+        self.detect_every = max(1, detect_every)
+        self.on_summary = on_summary
+        self.jpeg_quality = jpeg_quality
+        self.stream_width = stream_width
+        self.summary: dict = {}
+        self._jpeg = None
+        self._cond = threading.Condition()
+        self._running = True
+
+    # -- public --------------------------------------------------------------
+    def latest_jpeg(self, timeout: float = 2.0) -> bytes | None:
+        with self._cond:
+            self._cond.wait(timeout)
+            return self._jpeg
+
+    def stop(self) -> None:
+        self._running = False
+
+    # -- loop ----------------------------------------------------------------
+    def run(self) -> None:
+        self.camera.start()
+        det = None
+        frames, last_report, fps = 0, time.time(), 0.0
+        detect_ms: list[float] = []
+        while self._running:
+            try:
+                frame, meta = self.camera.read()
+            except Exception as exc:
+                log.error("Camera read failed: %s", exc)
+                time.sleep(1)
+                continue
+            frames += 1
+            if det is None or frames % self.detect_every == 0:
+                det = self.detector.detect(frame)
+                detect_ms.append(det.latency_ms)
+
+            gray_mean = float(np.mean(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)[::8, ::8]))
+            if self.ir is not None:
+                self.ir.auto_update(gray_mean)
+            act = self.activity.update(frame, det.cat_box)
+
+            now = time.time()
+            if now - last_report >= 1.0:
+                fps = frames / (now - last_report)
+                frames, last_report = 0, now
+                self.summary = {
+                    "cat_present": det.cat_present,
+                    "cat_score": round(det.cat_score, 2),
+                    "people": len(det.people),
+                    "activity": act["activity"],
+                    "motion": act["motion"],
+                    "resting_for_s": act["resting_for_s"],
+                    "fps": round(fps, 1),
+                    "detect_ms": round(float(np.mean(detect_ms)), 1) if detect_ms else None,
+                    "brightness": round(gray_mean),
+                    "gain": meta.get("gain"),
+                    "ir_duty": round(self.ir.duty, 2) if self.ir else None,
+                    "ir_mode": self.ir.mode if self.ir else None,
+                }
+                detect_ms.clear()
+                if self.on_summary:
+                    try:
+                        self.on_summary(self.summary)
+                    except Exception as exc:
+                        log.warning("on_summary failed: %s", exc)
+
+            self._publish_jpeg(self._annotate(frame, det, act, fps))
+
+    def _annotate(self, frame, det, act, fps):
+        out = frame.copy()
+        if det.cat_box:
+            x, y, w, h = det.cat_box
+            color = GREEN if act["activity"] == "resting" else ORANGE
+            cv2.rectangle(out, (x, y), (x + w, y + h), color, 3)
+            label = f"cat {det.cat_score:.2f} | {act['activity']}"
+            if act["activity"] == "resting":
+                label += f" {act['resting_for_s']}s"
+            cv2.putText(out, label, (x, max(28, y - 10)), cv2.FONT_HERSHEY_SIMPLEX, 0.9, color, 2)
+        for (x, y, w, h) in det.people:
+            cv2.rectangle(out, (x, y), (x + w, y + h), WHITE, 2)
+            cv2.putText(out, "person", (x, max(28, y - 10)), cv2.FONT_HERSHEY_SIMPLEX, 0.8, WHITE, 2)
+        ir = f" | IR {self.ir.duty:.0%}" if self.ir and self.ir.duty > 0 else ""
+        cv2.putText(out, f"{fps:.1f} fps | det {det.latency_ms:.0f} ms{ir}",
+                    (16, out.shape[0] - 16), cv2.FONT_HERSHEY_SIMPLEX, 0.7, WHITE, 2)
+        if self.stream_width and out.shape[1] > self.stream_width:
+            scale = self.stream_width / out.shape[1]
+            out = cv2.resize(out, (self.stream_width, int(out.shape[0] * scale)))
+        return out
+
+    def _publish_jpeg(self, frame) -> None:
+        ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, self.jpeg_quality])
+        if ok:
+            with self._cond:
+                self._jpeg = buf.tobytes()
+                self._cond.notify_all()

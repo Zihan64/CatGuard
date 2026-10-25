@@ -12,49 +12,50 @@ mqtt:
 camera:
   resolution: [1280, 720]
   fps: 15
-  detect_every_n_frames: 10     # cat detection runs at ~1.5 fps; breathing uses full fps on a crop
+  detect_every_n_frames: 3      # detector on every 3rd frame; activity on every frame
+
+detector:
+  model: models/cat_detector.tflite   # scripts/get_models.sh downloads it
+  labels: models/coco_labels.txt
+  threshold: 0.5                      # cat confidence
+  person_threshold: 0.6
+  threads: 4
+
+activity:
+  window_s: 8           # motion window for the resting heuristic
+  rest_threshold: 3.0   # mean frame-difference inside the cat box below this = resting
 
 ir_light:
-  gpio: 18              # hardware PWM, through the D4184 MOSFET module
+  enabled: true
+  gpio: 18              # PWM through the D4184 MOSFET module
   pwm_hz: 1000
   duty_night: 0.4       # start here; raise only until the NoIR image is usable
-  lux_threshold: 15     # below this (Sense HAT) the room counts as dark
+  dark_below: 40        # mean grey level that turns IR on in auto mode
+  bright_above: 110     # and turns it off again (hysteresis)
 
-pan_tilt:
+pan_tilt:               # next milestone
   pan_gpio: 12
   tilt_gpio: 13
-  pan_limits_deg: [40, 140]      # soft limits so the camera never faces a window or the LED
+  pan_limits_deg: [40, 140]
   tilt_limits_deg: [60, 120]
-  settle_seconds: 30             # wait after the cat lies down before re-aiming
 
 sensors:
   sense_hat: true
-  ens160_aht21: true
-  i2c_bus: 1
+  ens160_aht21: false   # set true once wired
+  interval_s: 5
 
 buzzer:
   gpio: 17
 
-microphone:
-  device: default
-  sample_rate: 16000
-  noise_event_db: 12    # rise above the rolling floor that counts as an event
-
-storage:
-  db_path: data/catguard.db
-  keep_rest_clips: true
-  clip_seconds: 30
-  clip_dir: data/clips
-
-baseline:
-  warmup_days: 14       # alerts stay off until this much normal data exists
-  drift_days: 3         # change must persist this many days to count as sustained
-
 alerts:
-  telegram_bot_token: ""
-  telegram_chat_id: ""
-  quiet_hours: ["23:00", "07:00"]   # LED dimmed, buzzer off
+  telegram_bot_token: ""   # from @BotFather
+  telegram_chat_id: ""     # from https://api.telegram.org/bot<TOKEN>/getUpdates
 
 web:
   host: 0.0.0.0
   port: 8080
+  peer_stream_url: http://catguard-b.local:8081/stream.mjpg   # Node B camera on the dashboard
+
+baseline:               # later milestone
+  warmup_days: 14
+  drift_days: 3

@@ -1,24 +1,37 @@
-"""Node B entry point: satellite at the second sleeping spot.
+"""Node B: satellite at the second sleeping spot.
 
-Loop (sketch):
-    frame -> detector -> rest classifier -> breathing (while resting) -> publish over MQTT
-    BME280 + mic + camera exposure -> environment -> publish over MQTT
-    tilt servo re-centres on a settled cat
-All learning happens on Node A; Node B only reports.
+Runs detection locally and publishes vision, environment and health messages to Node A over
+MQTT. It also serves its own camera stream, which Node A's dashboard embeds. All learning
+happens on Node A; Node B only reports.
+
+    python -m nodes.node_b
+    python -m nodes.node_b --mock
 """
-import time
+from catguard import runtime
+from catguard.common.mqtt import Bus
+from catguard.web.app import create_stream_app
 
-from catguard.common import config, log
+get = runtime.get
 
 
-def main(cfg_path: str = "config/node_b.yaml") -> None:
-    cfg = config.load(cfg_path)
-    logger = log.setup(cfg.node.id)
-    logger.info("CatGuard Node B starting (framework; pipeline not wired yet)")
-    # TODO: build Camera, IRLight, Microphone, EnvSensors, CatDetector, RestClassifier,
-    #       BreathingEstimator, Aimer (tilt only), Bus; publish presence/rest/breathing/environment.
-    while True:
-        time.sleep(1)
+def main() -> None:
+    args = runtime.parse_args("config/node_b.yaml")
+    cfg = runtime.load_config(args)
+    node_id = get(cfg, "node.id", "node_b")
+
+    bus = Bus(get(cfg, "mqtt.host", "catguard-a.local"), get(cfg, "mqtt.port", 1883),
+              get(cfg, "mqtt.topic_prefix", "catguard"), node_id)
+
+    ir = runtime.build_ir(cfg, args)
+    env = runtime.build_env(cfg, args)
+    vision = runtime.build_vision(cfg, args, ir, lambda summary: bus.publish("vision", summary))
+    vision.start()
+
+    runtime.every(get(cfg, "sensors.interval_s", 5), lambda: bus.publish("environment", env.read()), "env")
+    runtime.every(10, lambda: bus.publish("status", runtime.pi_status(args)), "status")
+
+    app = create_stream_app(vision)
+    app.run(host="0.0.0.0", port=get(cfg, "web.stream_port", 8081), threaded=True)
 
 
 if __name__ == "__main__":
