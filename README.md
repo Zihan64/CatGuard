@@ -73,7 +73,8 @@ python -m nodes.node_b --mock          # optional second node
 ### On the Raspberry Pi
 
 ```bash
-sudo apt install -y python3-picamera2 python3-opencv python3-lgpio mosquitto mosquitto-clients
+sudo apt install -y python3-picamera2 python3-opencv python3-lgpio python3-sense-hat \
+                    libportaudio2 mosquitto mosquitto-clients
 python3 -m venv --system-site-packages .venv && source .venv/bin/activate
 pip install -r requirements.txt
 scripts/get_models.sh                  # COCO SSD MobileNet (cat + person)
