@@ -1,4 +1,4 @@
-"""Camera -> detector -> activity -> annotated JPEG, in one background thread.
+"""Camera -> detector -> activity -> breathing -> annotated JPEG, in one background thread.
 
 Shared by both nodes. Every second it hands a summary dict to ``on_summary`` (Node A writes it
 into its state, Node B publishes it over MQTT). The latest annotated JPEG is kept for the
@@ -21,9 +21,10 @@ PRESENCE_HOLD_S = 2.0
 
 class VisionLoop(threading.Thread):
     def __init__(self, camera, detector, activity, ir=None, detect_every: int = 3,
-                 on_summary=None, jpeg_quality: int = 70, stream_width: int = 960):
+                 on_summary=None, jpeg_quality: int = 70, stream_width: int = 960, breathing=None):
         super().__init__(daemon=True, name="vision")
         self.camera, self.detector, self.activity, self.ir = camera, detector, activity, ir
+        self.breathing = breathing
         self.detect_every = max(1, detect_every)
         self.on_summary = on_summary
         self.jpeg_quality = jpeg_quality
@@ -67,6 +68,8 @@ class VisionLoop(threading.Thread):
             if self.ir is not None:
                 self.ir.auto_update(gray_mean)
             act = self.activity.update(frame, det.cat_box)
+            breath = (self.breathing.update(frame, det.cat_box, act["activity"] == "resting")
+                      if self.breathing else {})
 
             now = time.time()
             if now - last_report >= 1.0:
@@ -79,6 +82,8 @@ class VisionLoop(threading.Thread):
                     "activity": act["activity"],
                     "motion": act["motion"],
                     "resting_for_s": act["resting_for_s"],
+                    "breathing_bpm": breath.get("breathing_bpm"),
+                    "breathing_quality": breath.get("breathing_quality"),
                     "fps": round(fps, 1),
                     "detect_ms": round(float(np.mean(detect_ms)), 1) if detect_ms else None,
                     "brightness": round(gray_mean),
@@ -93,9 +98,9 @@ class VisionLoop(threading.Thread):
                     except Exception as exc:
                         log.warning("on_summary failed: %s", exc)
 
-            self._publish_jpeg(self._annotate(frame, det, act, fps))
+            self._publish_jpeg(self._annotate(frame, det, act, fps, breath))
 
-    def _annotate(self, frame, det, act, fps):
+    def _annotate(self, frame, det, act, fps, breath=None):
         out = frame.copy()
         if det.cat_box:
             x, y, w, h = det.cat_box
@@ -104,7 +109,9 @@ class VisionLoop(threading.Thread):
             label = f"cat {det.cat_score:.2f} | {act['activity']}"
             if act["activity"] == "resting":
                 label += f" {act['resting_for_s']}s"
-            cv2.putText(out, label, (x, max(28, y - 10)), cv2.FONT_HERSHEY_SIMPLEX, 0.9, color, 2)
+                if breath and breath.get("breathing_bpm"):
+                    label += f" | {breath['breathing_bpm']} breaths/min"
+            cv2.putText(out, label, (max(8, x), max(28, y - 10)), cv2.FONT_HERSHEY_SIMPLEX, 0.9, color, 2)
         for (x, y, w, h) in det.people:
             cv2.rectangle(out, (x, y), (x + w, y + h), WHITE, 2)
             cv2.putText(out, "person", (x, max(28, y - 10)), cv2.FONT_HERSHEY_SIMPLEX, 0.8, WHITE, 2)

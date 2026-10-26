@@ -25,6 +25,12 @@ activity:
   window_s: 8           # motion window for the resting heuristic
   rest_threshold: 3.0   # mean frame-difference inside the cat box below this = resting
 
+breathing:              # breathing rate while the cat rests (optical flow in the cat's box)
+  enabled: true
+  window_s: 20          # seconds of stillness needed for a reading
+  move_limit: 0.06      # mean flow above this counts as movement and restarts the window
+  min_quality: 8.0      # spectral peak / median; lower readings are not reported
+
 ir_light:
   enabled: true
   gpio: 18              # PWM through the D4184 MOSFET module

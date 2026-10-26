@@ -102,7 +102,7 @@
 </main>
 
 <footer>
-  Activity is a motion-energy heuristic until the trained rest classifier lands. CatGuard flags changes; it does not diagnose.
+  Activity is a motion-energy heuristic until the trained rest classifier lands. Breathing is measured only while the cat is still. CatGuard flags changes; it does not diagnose.
 </footer>
 
 <script>
@@ -121,6 +121,9 @@ function nodeRows(n) {
     const dur = v.activity === 'resting' ? ` for ${hms(v.resting_for_s)}` : '';
     rows.push(['Cat', `<span class="big ${cls}">${esc(v.activity)}${dur}</span>`]);
     rows.push(['Confidence', fmt(v.cat_score)]);
+    if (v.activity === 'resting') rows.push(['Breathing', v.breathing_bpm
+      ? `<span class="big ok">${v.breathing_bpm}</span> breaths/min`
+      : '<span class="muted">measuring… needs 20 s of stillness</span>']);
   } else {
     rows.push(['Cat', `<span class="big muted">not in view</span>`]);
   }

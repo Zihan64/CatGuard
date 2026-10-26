@@ -13,6 +13,7 @@ import time
 from catguard.common import config as config_mod
 from catguard.common import system
 from catguard.perception.activity import ActivityMeter
+from catguard.perception.breathing import BreathingEstimator
 from catguard.perception.cat_detector import CatDetector, MockDetector
 from catguard.sensing.camera import Camera
 from catguard.sensing.env_sensors import EnvSensors
@@ -87,12 +88,20 @@ def build_env(cfg, args, sense=None) -> EnvSensors:
     return env
 
 
+def build_breathing(cfg) -> BreathingEstimator | None:
+    if not get(cfg, "breathing.enabled", True):
+        return None
+    return BreathingEstimator(fps=get(cfg, "camera.fps", 15), window_s=get(cfg, "breathing.window_s", 20),
+                              move_limit=get(cfg, "breathing.move_limit", 0.06),
+                              min_quality=get(cfg, "breathing.min_quality", 8.0))
+
+
 def build_vision(cfg, args, ir, on_summary) -> VisionLoop:
     return VisionLoop(camera=build_camera(cfg, args), detector=build_detector(cfg, args),
                       activity=ActivityMeter(window_s=get(cfg, "activity.window_s", 8),
                                              rest_threshold=get(cfg, "activity.rest_threshold", 3.0)),
                       ir=ir, detect_every=get(cfg, "camera.detect_every_n_frames", 3),
-                      on_summary=on_summary)
+                      on_summary=on_summary, breathing=build_breathing(cfg))
 
 
 def every(seconds: float, fn, name: str) -> threading.Thread:
