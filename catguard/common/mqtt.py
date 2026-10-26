@@ -27,7 +27,7 @@ class Bus:
         self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"catguard-{node_id}")
         self.client.on_connect = self._on_connect
         self.client.on_disconnect = self._on_disconnect
-        self.client.reconnect_delay_set(min_delay=1, max_delay=30)
+        self.client.reconnect_delay_set(min_delay=1, max_delay=10)
         self.client.connect_async(host, port, keepalive=30)
         self.client.loop_start()
         log.info("MQTT connecting to %s:%s", host, port)
