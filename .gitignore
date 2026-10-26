@@ -19,6 +19,7 @@ clips/
 models/*.tflite
 models/*.onnx
 models/*.pt
+models/*.txt
 
 # OS / editors
 .DS_Store

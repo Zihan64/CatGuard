@@ -16,6 +16,9 @@ log = logging.getLogger("catguard.vision")
 GREEN, ORANGE, WHITE = (60, 200, 60), (0, 160, 255), (240, 240, 240)
 
 
+PRESENCE_HOLD_S = 2.0
+
+
 class VisionLoop(threading.Thread):
     def __init__(self, camera, detector, activity, ir=None, detect_every: int = 3,
                  on_summary=None, jpeg_quality: int = 70, stream_width: int = 960):
@@ -43,6 +46,7 @@ class VisionLoop(threading.Thread):
     def run(self) -> None:
         self.camera.start()
         det = None
+        last_cat_ts, last_cat_score = 0.0, 0.0  # debounced: one missed detection is not "cat left"
         frames, last_report, fps = 0, time.time(), 0.0
         detect_ms: list[float] = []
         while self._running:
@@ -56,6 +60,8 @@ class VisionLoop(threading.Thread):
             if det is None or frames % self.detect_every == 0:
                 det = self.detector.detect(frame)
                 detect_ms.append(det.latency_ms)
+                if det.cat_present:
+                    last_cat_ts, last_cat_score = time.time(), det.cat_score
 
             gray_mean = float(np.mean(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)[::8, ::8]))
             if self.ir is not None:
@@ -67,8 +73,8 @@ class VisionLoop(threading.Thread):
                 fps = frames / (now - last_report)
                 frames, last_report = 0, now
                 self.summary = {
-                    "cat_present": det.cat_present,
-                    "cat_score": round(det.cat_score, 2),
+                    "cat_present": now - last_cat_ts < PRESENCE_HOLD_S,
+                    "cat_score": round(last_cat_score if now - last_cat_ts < PRESENCE_HOLD_S else 0.0, 2),
                     "people": len(det.people),
                     "activity": act["activity"],
                     "motion": act["motion"],
