@@ -43,6 +43,7 @@ tilt:                   # next milestone
   limits_deg: [60, 120]
 
 sensors:
+  sense_hat: true       # light, temperature, humidity, pressure
   bme280: false         # set true once wired
   bme280_address: 0x76
   interval_s: 5
