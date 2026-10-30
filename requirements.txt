@@ -1,9 +1,9 @@
-# Runtime on the Raspberry Pi 5 nodes (Raspberry Pi OS Bookworm, Python 3.11).
+# Runtime on the Raspberry Pi 5 nodes (Raspberry Pi OS Bookworm or Trixie).
 # From apt, not pip:
 #   sudo apt install -y python3-picamera2 python3-opencv python3-lgpio python3-sense-hat \
 #                       libportaudio2 mosquitto mosquitto-clients
 # Create the venv with --system-site-packages so picamera2 and OpenCV are visible.
-numpy>=1.24,<2                                    # match the apt OpenCV / picamera2 build
+numpy>=1.24                                       # the OS copy is used; never pip-upgrade it past the apt OpenCV build
 paho-mqtt>=2.0
 flask>=3.0
 pyyaml>=6.0
