@@ -12,6 +12,7 @@ from catguard import runtime
 from catguard.alerts.telegram import Telegram
 from catguard.common.mqtt import Bus
 from catguard.common.state import NodeState
+from catguard.storage.recorder import Recorder
 from catguard.web.app import create_app
 
 get = runtime.get
@@ -53,13 +54,22 @@ def main() -> None:
     for kind in ("vision", "environment", "status"):
         bus.subscribe(kind, lambda nid, payload, kind=kind: nid != node_id and state.update(nid, kind, payload))
 
+    recorder = None
+    if get(cfg, "storage.enabled", True):
+        recorder = Recorder(get(cfg, "storage.path", "data/catguard.db"), state,
+                            sample_every_s=get(cfg, "storage.sample_every_s", 10),
+                            env_every_s=get(cfg, "storage.env_every_s", 60),
+                            min_rest_s=get(cfg, "bouts.min_rest_s", 120), gap_s=get(cfg, "bouts.gap_s", 60))
+        runtime.every(get(cfg, "storage.sample_every_s", 10), recorder.tick, "recorder")
+
     telegram = Telegram(get(cfg, "alerts.telegram_bot_token", ""), get(cfg, "alerts.telegram_chat_id", ""))
     state.add_event(node_id, "Node A started")
 
     app = create_app(state, vision, node_id, ir=ir, telegram=telegram,
                      cat_name=get(cfg, "node.cat_name", ""),
                      peer_stream_url=get(cfg, "web.peer_stream_url", ""),
-                     on_ack=lambda: state.add_event(node_id, "Alert acknowledged (dashboard)"))
+                     on_ack=lambda: state.add_event(node_id, "Alert acknowledged (dashboard)"),
+                     recorder=recorder)
     app.run(host=get(cfg, "web.host", "0.0.0.0"), port=get(cfg, "web.port", 8080), threaded=True)
 
 

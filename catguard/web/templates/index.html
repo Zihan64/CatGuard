@@ -47,6 +47,25 @@
   .wide { grid-column: 1 / -1; }
   .aim { display: none; gap: 6px; align-items: center; margin-top: 10px; }
   .aim button { padding: 6px 12px; min-width: 40px; }
+  .hist-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+  .hist-head h2 { margin: 0; }
+  .hist-head .ranges { display: flex; gap: 6px; margin-left: auto; }
+  .hist-head .ranges button { padding: 5px 12px; }
+  .stats { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 12px 0 4px; }
+  .stats div { display: flex; flex-direction: column; }
+  .stats b { font-size: 22px; font-variant-numeric: tabular-nums; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--muted); margin: 6px 0 2px; }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  .chartwrap { position: relative; }
+  #hist-svg { width: 100%; display: block; }
+  #hist-svg text { fill: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  #hist-svg .lane-label { fill: var(--ink); font-size: 13px; }
+  .tip { position: absolute; pointer-events: none; background: #0a1a33; border: 1px solid var(--line);
+         border-radius: 8px; padding: 6px 10px; font-size: 13px; white-space: nowrap; display: none; z-index: 2; }
+  details { margin-top: 10px; } summary { cursor: pointer; color: var(--muted); }
+  table.bouts { border-collapse: collapse; width: 100%; margin-top: 8px; font-size: 14px; font-variant-numeric: tabular-nums; }
+  table.bouts th, table.bouts td { text-align: left; padding: 5px 10px 5px 0; border-bottom: 1px solid var(--line); }
+  table.bouts th { color: var(--muted); font-weight: 600; }
   footer { text-align: center; color: var(--muted); font-size: 12px; padding: 0 20px 24px; }
 </style>
 </head>
@@ -111,6 +130,35 @@
   <section class="card">
     <h2>Events</h2>
     <ul class="events" id="events"><li class="muted">No events yet</li></ul>
+  </section>
+
+  <section class="card wide" id="history">
+    <div class="hist-head">
+      <h2>History</h2>
+      <span class="muted" id="hist-note"></span>
+      <div class="ranges" id="hist-ranges">
+        <button data-h="6">6 h</button><button data-h="24" class="active">24 h</button><button data-h="168">7 days</button>
+      </div>
+    </div>
+    <div class="stats">
+      <div><span class="muted">Sleep (bouts ≥ 2 min)</span><b id="st-rest">—</b></div>
+      <div><span class="muted">Bouts</span><b id="st-bouts">—</b></div>
+      <div><span class="muted">Median breathing</span><b id="st-bpm">—</b></div>
+    </div>
+    <div class="legend">
+      <span><i style="background:#1a9f83"></i>Resting</span>
+      <span><i style="background:#cc8228"></i>Awake, in view</span>
+      <span><i style="background:#24497f"></i>Not in view</span>
+    </div>
+    <div class="chartwrap">
+      <svg id="hist-svg" role="img" aria-label="Rest timeline per node and breathing rate over time"></svg>
+      <div class="tip" id="hist-tip"></div>
+    </div>
+    <details>
+      <summary>Sleep bouts as a table</summary>
+      <table class="bouts"><thead><tr><th>Node</th><th>Start</th><th>End</th><th>Length</th><th>Breathing</th><th>Measured</th></tr></thead>
+        <tbody id="bout-rows"></tbody></table>
+    </details>
   </section>
 </main>
 
@@ -223,6 +271,142 @@ $('test-alert').onclick = async () => {
   $('alert-msg').textContent = r.ok ? 'Sent ✓' : (r.error || 'Failed');
   poll();
 };
+
+// ---- history -------------------------------------------------------------------------------
+const C = {rest: '#1a9f83', awake: '#cc8228', track: '#24497f', grid: '#2a4f86', surface: '#1b3b6b'};
+const NODE_NAMES = {node_a: 'Node A', node_b: 'Node B'};
+let hist = null, histHours = 24;
+const SVGNS = 'http://www.w3.org/2000/svg';
+const el = (tag, attrs, text) => { const e = document.createElementNS(SVGNS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; };
+const dur = s => s >= 3600 ? `${Math.floor(s/3600)}h ${Math.floor(s%3600/60)}m` : `${Math.round(s/60)}m`;
+const tlabel = (t, long) => { const d = new Date(t*1000);
+  const hm = d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+  return long ? d.toLocaleDateString([], {weekday: 'short'}) + ' ' + hm : hm; };
+
+async function loadHistory() {
+  try {
+    const r = await fetch(`/api/history?hours=${histHours}`);
+    if (!r.ok) { $('hist-note').textContent = (await r.json()).error || 'History unavailable'; return; }
+    hist = await r.json(); drawHistory();
+  } catch (e) { console.error(e); $('hist-note').textContent = 'History unavailable'; }
+}
+
+function drawHistory() {
+  const h = hist, svg = $('hist-svg');
+  const W = svg.clientWidth || 800, L = 64, R = 12, laneH = 22, laneGap = 10;
+  const ids = ['node_a', 'node_b'];
+  const lanesTop = 8, lanesBottom = lanesTop + ids.length * (laneH + laneGap);
+  const bTop = lanesBottom + 34, bH = 130, axisY = bTop + bH, H = axisY + 24;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('height', H); svg.innerHTML = '';
+  const x = t => L + (t - h.start) / (h.end - h.start) * (W - L - R);
+  const long = histHours > 36;
+
+  // time grid + labels (shared by both panels); as many as fit without colliding
+  const maxTicks = Math.max(2, Math.floor((W - L - R) / 72));
+  const H1 = 3600, steps = long ? [1, 2, 7].map(d => d * 24 * H1) : [1, 2, 3, 4, 6, 12, 24].map(k => k * H1);
+  const step = steps.find(st => (h.end - h.start) / st <= maxTicks) || steps[steps.length - 1];
+  // walk calendar hours/days in local time (adding fixed seconds drifts across daylight-saving changes)
+  const d = new Date(h.start * 1000); d.setMinutes(0, 0, 0); if (long) d.setHours(0);
+  for (; d / 1000 <= h.end; long ? d.setDate(d.getDate() + step / (24 * H1)) : d.setHours(d.getHours() + 1)) {
+    const t = d / 1000;
+    if (t < h.start || (!long && d.getHours() % (step / H1))) continue;
+    svg.append(el('line', {x1: x(t), x2: x(t), y1: lanesTop, y2: axisY, stroke: C.grid, 'stroke-width': 1}));
+    svg.append(el('text', {x: x(t), y: axisY + 17, 'text-anchor': 'middle'},
+      long ? d.toLocaleDateString([], {weekday: 'short', month: 'short', day: 'numeric'}) : d.toLocaleTimeString([], {hour: 'numeric'})));
+  }
+
+  // lanes: one per node, segments merged across contiguous bins
+  ids.forEach((id, i) => {
+    const y = lanesTop + i * (laneH + laneGap);
+    svg.append(el('text', {x: 0, y: y + 15, class: 'lane-label'}, NODE_NAMES[id]));
+    svg.append(el('rect', {x: L, y, width: W - L - R, height: laneH, rx: 4, fill: C.track}));
+    const n = h.nodes[id]; if (!n) return;
+    let seg = null;
+    const flush = () => { if (!seg || seg.s === 0) return;
+      const x0 = x(seg.t0), x1 = x(seg.t1);
+      svg.append(el('rect', {x: x0 + 1, y, width: Math.max(1.5, x1 - x0 - 2), height: laneH, rx: 3,
+                             fill: seg.s === 2 ? C.rest : C.awake})); };
+    n.t.forEach((t, k) => {
+      const s = n.state[k];
+      if (seg && seg.s === s && t - seg.t1 < h.bin_s * 1.5) { seg.t1 = t + h.bin_s; return; }
+      flush(); seg = {s, t0: t, t1: t + h.bin_s};
+    });
+    flush();
+  });
+
+  // breathing panel: one series (the cat), whichever node measured it
+  const vals = h.breathing.map(p => p[1]);
+  const lo = Math.min(10, ...vals.map(v => Math.floor(v/10)*10)), hi = Math.max(60, ...vals.map(v => Math.ceil(v/10)*10));
+  const y = v => bTop + bH - (v - lo) / (hi - lo) * bH;
+  svg.append(el('text', {x: 0, y: bTop - 10, class: 'lane-label'}, 'Breathing, breaths/min'));
+  for (let v = lo; v <= hi; v += 10) {
+    if (v !== lo) svg.append(el('line', {x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: C.grid, 'stroke-width': 1}));
+    svg.append(el('text', {x: L - 8, y: y(v) + 4, 'text-anchor': 'end'}, v));
+  }
+  svg.append(el('line', {x1: L, x2: W - R, y1: axisY, y2: axisY, stroke: C.grid, 'stroke-width': 1}));
+  // one value per bin (mean if both nodes measured), drawn as a line that breaks where readings stop
+  const byBin = new Map();
+  h.breathing.forEach(([t, v]) => { const a = byBin.get(t) || []; a.push(v); byBin.set(t, a); });
+  const pts = [...byBin].sort((a, b) => a[0] - b[0]).map(([t, a]) => [t, a.reduce((p, q) => p + q) / a.length]);
+  let path = '', prev = null;
+  for (const [t, v] of pts) {
+    path += `${prev !== null && t - prev <= h.bin_s * 3 ? 'L' : 'M'}${x(t + h.bin_s/2).toFixed(1)},${y(v).toFixed(1)}`;
+    prev = t;
+  }
+  svg.append(el('path', {d: path, fill: 'none', stroke: C.rest, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round'}));
+  pts.forEach(([t, v], k) => {   // a dot only where a run of readings is a single point (otherwise invisible)
+    const lone = (k === 0 || t - pts[k-1][0] > h.bin_s * 3) && (k === pts.length - 1 || pts[k+1][0] - t > h.bin_s * 3);
+    if (lone) svg.append(el('circle', {cx: x(t + h.bin_s/2), cy: y(v), r: 4, fill: C.rest, stroke: C.surface, 'stroke-width': 2}));
+  });
+  if (!vals.length) svg.append(el('text', {x: (L + W) / 2, y: bTop + bH/2, 'text-anchor': 'middle'},
+    'No breathing readings yet: they need the cat still for 20 s'));
+
+  // crosshair + tooltip
+  const cross = el('line', {y1: lanesTop, y2: axisY, stroke: '#a9bddb', 'stroke-width': 1, visibility: 'hidden'});
+  svg.append(cross);
+  const hit = el('rect', {x: L, y: 0, width: W - L - R, height: H, fill: 'transparent'});
+  svg.append(hit);
+  const tip = $('hist-tip');
+  hit.onmousemove = ev => {
+    const box = svg.getBoundingClientRect(), px = (ev.clientX - box.left) * W / box.width;
+    const t = h.start + (px - L) / (W - L - R) * (h.end - h.start);
+    const b = Math.floor(t / h.bin_s) * h.bin_s;
+    cross.setAttribute('x1', px); cross.setAttribute('x2', px); cross.setAttribute('visibility', 'visible');
+    const names = ['not in view', 'awake', 'resting'];
+    const lines = ids.map(id => { const n = h.nodes[id]; const k = n ? n.t.indexOf(b) : -1;
+      return `${NODE_NAMES[id]}: ${k >= 0 ? names[n.state[k]] : 'no data'}`; });
+    const near = h.breathing.filter(p => Math.abs(p[0] - b) <= h.bin_s * 2)
+      .sort((p, q) => Math.abs(p[0] - b) - Math.abs(q[0] - b))[0];
+    if (near) lines.push(`Breathing: ${near[1]} /min (${NODE_NAMES[near[2]] || near[2]})`);
+    tip.innerHTML = `<b>${tlabel(b, long)}</b><br>` + lines.map(esc).join('<br>');
+    tip.style.display = 'block';
+    const left = (px * box.width / W) + 14;
+    tip.style.left = Math.min(left, box.width - tip.offsetWidth - 4) + 'px';
+    tip.style.top = ((ev.clientY - box.top) + 12) + 'px';
+  };
+  hit.onmouseleave = () => { tip.style.display = 'none'; cross.setAttribute('visibility', 'hidden'); };
+
+  // summary + table
+  const sm = h.summary;
+  $('st-rest').textContent = sm.rest_s ? dur(sm.rest_s) : '—';
+  $('st-bouts').textContent = sm.bouts;
+  $('st-bpm').textContent = sm.median_bpm ? `${sm.median_bpm} /min` : '—';
+  const span = histHours >= 48 ? `${Math.round(histHours/24)} days` : `${histHours} h`;
+  $('hist-note').textContent = Object.keys(h.nodes).length ? `last ${span} · updates every minute` : 'Recording started: data appears within a minute';
+  $('bout-rows').innerHTML = h.bouts.slice().reverse().map(b => `<tr><td>${esc(NODE_NAMES[b.node] || b.node)}</td>
+    <td>${tlabel(b.start_ts, long)}</td><td>${b.open ? 'ongoing' : tlabel(b.end_ts, long)}</td><td>${dur(b.duration_s)}</td>
+    <td>${b.median_bpm ? b.median_bpm + ' /min' : '—'}</td><td>${Math.round(b.coverage * 100)}%</td></tr>`).join('')
+    || '<tr><td colspan="6" class="muted">No sleep bouts yet</td></tr>';
+}
+
+document.querySelectorAll('#hist-ranges button').forEach(b => b.onclick = () => {
+  histHours = +b.dataset.h;
+  document.querySelectorAll('#hist-ranges button').forEach(o => o.classList.toggle('active', o === b));
+  loadHistory();
+});
+window.addEventListener('resize', () => hist && drawHistory());
+setInterval(loadHistory, 60000); loadHistory();
 </script>
 </body>
 </html>

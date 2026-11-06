@@ -41,7 +41,7 @@ def _mjpeg(vision):
 
 
 def create_app(state, vision, node_id: str, ir=None, telegram=None, cat_name: str = "",
-               peer_stream_url: str = "", on_ack=None):
+               peer_stream_url: str = "", on_ack=None, recorder=None):
     app = Flask(__name__)
 
     @app.get("/")
@@ -83,6 +83,13 @@ def create_app(state, vision, node_id: str, ir=None, telegram=None, cat_name: st
     @app.post("/api/aim")
     def api_aim():
         return _aim(vision)
+
+    @app.get("/api/history")
+    def api_history():
+        if recorder is None:
+            return jsonify({"ok": False, "error": "recording is off (storage.enabled)"}), 400
+        hours = min(max(request.args.get("hours", 24, type=float), 1), 24 * 14)
+        return jsonify(recorder.history(hours))
 
     @app.post("/api/ack")
     def api_ack():

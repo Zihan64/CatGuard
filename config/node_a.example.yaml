@@ -81,6 +81,16 @@ web:
   port: 8080
   peer_stream_url: http://catguard-b.local:8081/stream.mjpg   # Node B camera on the dashboard
 
+storage:                # history on Node A (both nodes); the baseline is learned from this
+  enabled: true
+  path: data/catguard.db  # gitignored; back it up, do not commit it
+  sample_every_s: 10
+  env_every_s: 60
+
+bouts:
+  min_rest_s: 120       # rest shorter than this is not a sleep bout
+  gap_s: 60             # interruptions shorter than this do not end a bout
+
 baseline:               # later milestone
   warmup_days: 14
   drift_days: 3

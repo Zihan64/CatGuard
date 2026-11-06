@@ -101,7 +101,8 @@ Each step has a script in `scripts/`; pass it before moving to the next.
 2. `scripts/test_camera.py`: live preview with autofocus.
 3. `scripts/test_i2c.py`: all expected I2C addresses present.
 4. `scripts/test_ir.py`: sweep the IR LED; check with a phone camera.
-5. `scripts/test_servo.py`: sweep servos between soft limits; the Pi must not reset.
+5. `scripts/test_servo.py`: sweep servos between soft limits; the Pi must not reset. Then follow
+   [hardware/tracking.md](hardware/tracking.md) to set directions and turn on tracking.
 6. `scripts/test_mic.py`: record a few seconds and check the level.
 7. `scripts/test_mqtt.py`: Node B reaches Node A's broker.
 
@@ -113,6 +114,10 @@ Each step has a script in `scripts/`; pass it before moving to the next.
 - Flask dashboard: both live streams, per-node readings, IR control, event log, Telegram test alert.
 - IR light with automatic day/night switching by scene brightness.
 - Sense HAT status LED and joystick acknowledge.
+- Breathing rate from video while the cat rests.
+- Pan-tilt tracking: the camera re-centres on the cat and holds still while it rests.
+- History in SQLite on Node A (both nodes, every 10 s), sleep bouts, and a 6 h / 24 h / 7 day
+  trend view on the dashboard. `scripts/export_history.py` exports CSVs and a per-day summary.
 
 ## Roadmap
 
@@ -120,8 +125,10 @@ Each step has a script in `scripts/`; pass it before moving to the next.
 - [x] Parts ordered; repository framework
 - [x] Two-node pipeline: camera, cat/person detection, MQTT, live dashboard, Telegram
 - [ ] Hardware bring-up: IR light, servos, environment sensors, microphone
-- [ ] Clip recording and labeling; trained rest classifier; breathing rate
-- [ ] Sleep bouts, SQLite history, per-cat baseline, anomaly score
+- [ ] Clip recording and labeling; trained rest classifier
+- [x] Breathing rate from video
+- [x] Servo tracking; sleep bouts; SQLite history and trend view
+- [ ] Per-cat baseline, anomaly score
 - [ ] Two weeks of baseline data; context check; accuracy study vs. manual breath counts
 - [ ] Demo video, final report, public release
 
