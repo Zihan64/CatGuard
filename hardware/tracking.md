@@ -19,8 +19,8 @@ The Pi's power LED must not flicker; if it does, the servo is drawing from the P
 
 ## 2. Centre, then mount
 
-Run once with the horns off; the node homes the servos to `tracking.home_deg` ([90, 90]) at
-start-up, or use the dashboard's **Centre** button. Fit each horn so the camera faces straight
+Run `python scripts/aim.py 90 90` with the horns off (the node also homes the servos to
+`tracking.home_deg` at start-up, and the dashboard has a **Centre** button). Fit each horn so the camera faces straight
 ahead at that position, then fix the camera board (M2 screws or tape) close to the tilt axis.
 Leave the ribbon a loose loop so it does not pull at the pan limits.
 
