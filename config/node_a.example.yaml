@@ -39,11 +39,30 @@ ir_light:
   dark_below: 40        # mean grey level that turns IR on in auto mode
   bright_above: 110     # and turns it off again (hysteresis)
 
-pan_tilt:               # next milestone
+pan_tilt:
   pan_gpio: 12
   tilt_gpio: 13
   pan_limits_deg: [40, 140]
   tilt_limits_deg: [60, 120]
+
+tracking:               # servos follow the cat; bring-up steps in hardware/tracking.md
+  enabled: true
+  move: false           # start in dry run: logs "would move ..." only; set true once directions check out
+  target: cat           # "person" lets you bench-test by walking in front of the camera
+  pan_invert: false     # flip if the camera turns AWAY from the cat
+  tilt_invert: false
+  deadband: 0.10        # fraction of the frame around the centre where nothing moves
+  rest_deadband: 0.30   # wider while the cat rests: re-centre only if it is near the edge
+  max_step_deg: 8.0     # biggest single step (steps are proportional, so small near the centre)
+  gain: 0.5             # fraction of the angular error corrected per step
+  settle_s: 1.0         # cat must be seen this long before the camera moves
+  cooldown_s: 0.8       # minimum time between steps (keep above pause_after_move_s)
+  pause_after_move_s: 0.6  # activity/breathing paused while the image settles
+  hfov_deg: 66          # IMX708 standard lens (wide lens: 102 x 67)
+  vfov_deg: 41
+  home_deg: [90, 90]    # [pan, tilt] at start-up and for the dashboard's centre button
+  min_pulse_ms: 0.5     # SG90 / MG90S full range; gpiozero's default 1-2 ms only gives ~90 deg
+  max_pulse_ms: 2.5
 
 sensors:
   sense_hat: true

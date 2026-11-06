@@ -44,7 +44,9 @@ class BreathingEstimator:
         self._since_update = 0
         self._last = {"breathing_bpm": None, "breathing_quality": None}
 
-    def reset(self) -> None:
+    def reset(self, drop_region: bool = False) -> None:
+        if drop_region:
+            self._roi = None
         self._v.clear()
         self._prev = None
         self._since_update = 0

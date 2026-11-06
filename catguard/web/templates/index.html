@@ -45,6 +45,8 @@
   ul.events li { padding: 6px 0; border-bottom: 1px solid var(--line); }
   ul.events time { color: var(--muted); margin-right: 8px; font-variant-numeric: tabular-nums; }
   .wide { grid-column: 1 / -1; }
+  .aim { display: none; gap: 6px; align-items: center; margin-top: 10px; }
+  .aim button { padding: 6px 12px; min-width: 40px; }
   footer { text-align: center; color: var(--muted); font-size: 12px; padding: 0 20px 24px; }
 </style>
 </head>
@@ -61,6 +63,12 @@
     <div class="camwrap">
       <img class="cam" src="/stream.mjpg" alt="Node A live camera">
     </div>
+    <div class="aim" id="aim-node_a">
+      <span class="muted">Point camera</span>
+      <button data-p="-5" data-t="0" title="Left">◀</button><button data-p="0" data-t="-5" title="Up">▲</button>
+      <button data-p="0" data-t="5" title="Down">▼</button><button data-p="5" data-t="0" title="Right">▶</button>
+      <button data-home="1" title="Back to centre">Centre</button>
+    </div>
     <dl id="info-node_a"></dl>
   </section>
 
@@ -72,6 +80,11 @@
            onerror="document.getElementById('camoff-b').style.display='flex'">
       {% endif %}
       <div class="camoff" id="camoff-b" {% if not peer_stream_url %}style="display:flex"{% endif %}>Node B stream unavailable</div>
+    </div>
+    <div class="aim" id="aim-node_b">
+      <span class="muted">Point camera</span>
+      <button data-p="0" data-t="-5" title="Up">▲</button><button data-p="0" data-t="5" title="Down">▼</button>
+      <button data-home="1" title="Back to centre">Centre</button>
     </div>
     <dl id="info-node_b"></dl>
   </section>
@@ -130,6 +143,12 @@ function nodeRows(n) {
   if (v.people) rows.push(['People', `${v.people} in view`]);
   rows.push(['Vision', `${fmt(v.fps, ' fps')} · detector ${fmt(v.detect_ms, ' ms')}`]);
   rows.push(['Light', v.ir_duty > 0 ? `IR on · ${Math.round(v.ir_duty*100)}% (${esc(v.ir_mode)})` : `brightness ${fmt(v.brightness)}`]);
+  if (v.aim) {
+    const a = v.aim, ang = [a.pan != null ? `pan ${a.pan}°` : '', a.tilt != null ? `tilt ${a.tilt}°` : ''].filter(Boolean).join(' · ');
+    const mode = a.mode === 'track' ? `<span class="ok">tracking ${esc(a.target)}</span>` : `<span class="warn">dry run</span>`;
+    const last = a.last_step ? ` · last step ${a.last_step.d_pan >= 0 ? '+' : ''}${a.last_step.d_pan}° / ${a.last_step.d_tilt >= 0 ? '+' : ''}${a.last_step.d_tilt}°` : '';
+    rows.push(['Camera', `${ang} · ${mode}${a.moving ? ' · moving' : ''} · ${a.moves} moves${last}`]);
+  }
   if (e.temp_c !== undefined) rows.push(['Room', `${e.temp_c} °C · ${fmt(e.rh, '% RH')}`]);
   if (e.pressure_hpa !== undefined) rows.push(['Pressure', `${e.pressure_hpa} hPa`]);
   if (e.lux !== undefined) rows.push(['Light sensor', `${e.lux}`]);
@@ -147,6 +166,7 @@ function render(s) {
     const n = s.nodes[id];
     $(`dot-${id}`).classList.toggle('on', !!(n && n.online));
     $(`info-${id}`).innerHTML = n ? nodeRows(n) : '<dt>Status</dt><dd class="muted">waiting for first message</dd>';
+    $(`aim-${id}`).style.display = (n && n.online && n.vision && n.vision.aim) ? 'flex' : 'none';
   }
   const seen = Object.entries(s.nodes).filter(([, n]) => n.online && n.vision && n.vision.cat_present);
   const pill = $('overall');
@@ -184,6 +204,17 @@ document.querySelectorAll('#ir-modes button').forEach(b => b.onclick = async () 
   await post('/api/ir', {mode: irMode, duty: $('duty').value / 100});
   poll();
 });
+const PEER = {{ peer_stream_url|tojson }};
+for (const id of ['node_a', 'node_b']) {
+  const url = id === 'node_a' ? '/api/aim' : (PEER ? new URL(PEER).origin + '/api/aim' : null);
+  document.querySelectorAll(`#aim-${id} button`).forEach(b => b.onclick = async () => {
+    if (!url) return;
+    const body = b.dataset.home ? {action: 'home'} : {action: 'nudge', pan: +b.dataset.p, tilt: +b.dataset.t};
+    // text/plain keeps the cross-origin call to Node B a simple request (no preflight)
+    try { await fetch(url, {method: 'POST', body: JSON.stringify(body)}); } catch (e) {}
+    poll();
+  });
+}
 $('duty').oninput = () => $('duty-val').textContent = `${$('duty').value}%`;
 $('duty').onchange = () => post('/api/ir', {mode: irMode, duty: $('duty').value / 100});
 $('test-alert').onclick = async () => {

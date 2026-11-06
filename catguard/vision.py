@@ -1,8 +1,12 @@
-"""Camera -> detector -> activity -> breathing -> annotated JPEG, in one background thread.
+"""Camera -> detector -> (aim) -> activity -> breathing -> annotated JPEG, in one background thread.
 
 Shared by both nodes. Every second it hands a summary dict to ``on_summary`` (Node A writes it
 into its state, Node B publishes it over MQTT). The latest annotated JPEG is kept for the
 MJPEG stream. Detection runs every ``detect_every`` frames; activity uses every frame.
+
+With a ``tracker``, each fresh detection may nudge the servos toward the cat. After a move the
+estimators pause for ``settle_s`` (the image is still shifting) and the next frame gets a fresh
+detection, so nothing is measured against a stale box.
 """
 import logging
 import threading
@@ -10,6 +14,8 @@ import time
 
 import cv2
 import numpy as np
+
+from catguard.actuators.pan_tilt import pick_target
 
 log = logging.getLogger("catguard.vision")
 
@@ -21,10 +27,15 @@ PRESENCE_HOLD_S = 2.0
 
 class VisionLoop(threading.Thread):
     def __init__(self, camera, detector, activity, ir=None, detect_every: int = 3,
-                 on_summary=None, jpeg_quality: int = 70, stream_width: int = 960, breathing=None):
+                 on_summary=None, jpeg_quality: int = 70, stream_width: int = 960, breathing=None,
+                 tracker=None, track_label: str = "cat", settle_s: float = 0.6):
         super().__init__(daemon=True, name="vision")
         self.camera, self.detector, self.activity, self.ir = camera, detector, activity, ir
         self.breathing = breathing
+        self.tracker, self.track_label, self.settle_s = tracker, track_label, settle_s
+        self._frozen_until = 0.0
+        self._aim_requests: list = []   # manual moves from the dashboard, run on this thread
+        self._aim_lock = threading.Lock()
         self.detect_every = max(1, detect_every)
         self.on_summary = on_summary
         self.jpeg_quality = jpeg_quality
@@ -40,6 +51,14 @@ class VisionLoop(threading.Thread):
             self._cond.wait(timeout)
             return self._jpeg
 
+    def request_aim(self, action: str, d_pan: float = 0.0, d_tilt: float = 0.0) -> bool:
+        """Queue a manual move ("nudge" or "home"); the vision thread runs it. False if no servos."""
+        if self.tracker is None:
+            return False
+        with self._aim_lock:
+            self._aim_requests.append((action, d_pan, d_tilt))
+        return True
+
     def stop(self) -> None:
         self._running = False
 
@@ -50,6 +69,9 @@ class VisionLoop(threading.Thread):
         last_cat_ts, last_cat_score = 0.0, 0.0  # debounced: one missed detection is not "cat left"
         frames, last_report, fps = 0, time.time(), 0.0
         detect_ms: list[float] = []
+        act = {"activity": "unknown", "motion": None, "resting_for_s": 0}
+        breath: dict = {}
+        force_detect = False
         while self._running:
             try:
                 frame, meta = self.camera.read()
@@ -58,18 +80,35 @@ class VisionLoop(threading.Thread):
                 time.sleep(1)
                 continue
             frames += 1
-            if det is None or frames % self.detect_every == 0:
+            now = time.time()
+            if self._aim_requests:
+                self._run_aim_requests(now)
+                force_detect = True
+            moving = now < self._frozen_until
+            fresh = False
+            if not moving and (det is None or force_detect or frames % self.detect_every == 0):
                 det = self.detector.detect(frame)
+                fresh, force_detect = True, False
                 detect_ms.append(det.latency_ms)
                 if det.cat_present:
                     last_cat_ts, last_cat_score = time.time(), det.cat_score
+            if det is None:   # camera moved before the first detection
+                continue
+
+            if fresh and self.tracker is not None:
+                step = self.tracker.update(pick_target(det, self.track_label), frame.shape,
+                                           resting=act["activity"] == "resting")
+                if step and step["moved"]:
+                    self._camera_moved(now)
+                    moving, force_detect = True, True
 
             gray_mean = float(np.mean(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)[::8, ::8]))
             if self.ir is not None:
                 self.ir.auto_update(gray_mean)
-            act = self.activity.update(frame, det.cat_box)
-            breath = (self.breathing.update(frame, det.cat_box, act["activity"] == "resting")
-                      if self.breathing else {})
+            if not moving:  # while the camera moves, hold the last readings instead of measuring
+                act = self.activity.update(frame, det.cat_box)
+                breath = (self.breathing.update(frame, det.cat_box, act["activity"] == "resting")
+                          if self.breathing else {})
 
             now = time.time()
             if now - last_report >= 1.0:
@@ -90,6 +129,7 @@ class VisionLoop(threading.Thread):
                     "gain": meta.get("gain"),
                     "ir_duty": round(self.ir.duty, 2) if self.ir else None,
                     "ir_mode": self.ir.mode if self.ir else None,
+                    "aim": self._aim_summary(),
                 }
                 detect_ms.clear()
                 if self.on_summary:
@@ -99,6 +139,32 @@ class VisionLoop(threading.Thread):
                         log.warning("on_summary failed: %s", exc)
 
             self._publish_jpeg(self._annotate(frame, det, act, fps, breath))
+
+    def _camera_moved(self, now: float) -> None:
+        self._frozen_until = now + self.settle_s
+        self.activity.camera_moved()
+        if self.breathing:
+            self.breathing.reset(drop_region=True)
+
+    def _run_aim_requests(self, now: float) -> None:
+        with self._aim_lock:
+            requests, self._aim_requests = self._aim_requests, []
+        aimer = self.tracker.aimer
+        for action, d_pan, d_tilt in requests:
+            if action == "home":
+                pan, tilt = aimer.go_home()
+            else:  # d_pan > 0 = look right, d_tilt > 0 = look down, same convention as the tracker
+                pan, tilt = aimer.nudge(d_pan * self.tracker.pan_sign, d_tilt * self.tracker.tilt_sign)
+            log.info("aim (manual %s): pan %s, tilt %s", action, pan, tilt)
+        self.tracker.last_step_ts = now   # give the manual position a moment before tracking resumes
+        self._camera_moved(now)
+
+    def _aim_summary(self) -> dict | None:
+        if self.tracker is None:
+            return None
+        return {**self.tracker.aimer.state(), "mode": "track" if self.tracker.move else "dry-run",
+                "target": self.track_label, "moving": time.time() < self._frozen_until,
+                "last_step": self.tracker.last_plan}
 
     def _annotate(self, frame, det, act, fps, breath=None):
         out = frame.copy()
@@ -115,6 +181,19 @@ class VisionLoop(threading.Thread):
         for (x, y, w, h) in det.people:
             cv2.rectangle(out, (x, y), (x + w, y + h), WHITE, 2)
             cv2.putText(out, "person", (x, max(28, y - 10)), cv2.FONT_HERSHEY_SIMPLEX, 0.8, WHITE, 2)
+        if self.tracker is not None:
+            H, W = out.shape[:2]
+            band = self.tracker.rest_deadband if act["activity"] == "resting" else self.tracker.deadband
+            bx, by = int(W * band), int(H * band)
+            cv2.rectangle(out, (W // 2 - bx, H // 2 - by), (W // 2 + bx, H // 2 + by), (120, 120, 120), 1)
+            cv2.drawMarker(out, (W // 2, H // 2), (160, 160, 160), cv2.MARKER_CROSS, 24, 1)
+            a = self.tracker.aimer
+            txt = " ".join(f"{k} {v:.0f}" for k, v in (("pan", a.pan_deg), ("tilt", a.tilt_deg)) if v is not None)
+            if not self.tracker.move:
+                txt += " (dry run)"
+            if time.time() < self._frozen_until:
+                txt += " | moving"
+            cv2.putText(out, txt, (16, 36), cv2.FONT_HERSHEY_SIMPLEX, 0.7, WHITE, 2)
         ir = f" | IR {self.ir.duty:.0%}" if self.ir and self.ir.duty > 0 else ""
         cv2.putText(out, f"{fps:.1f} fps | det {det.latency_ms:.0f} ms{ir}",
                     (16, out.shape[0] - 16), cv2.FONT_HERSHEY_SIMPLEX, 0.7, WHITE, 2)

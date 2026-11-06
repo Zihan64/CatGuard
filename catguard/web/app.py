@@ -10,6 +10,23 @@ from flask import Flask, Response, jsonify, render_template, request
 
 log = logging.getLogger("catguard.web")
 BOUNDARY = "frame"
+NUDGE_MAX_DEG = 15
+
+
+def _aim(vision):
+    """POST {"action": "nudge", "pan": +5, "tilt": 0} or {"action": "home"}."""
+    body = request.get_json(force=True, silent=True) or {}
+    action = body.get("action", "nudge")
+    if action not in ("nudge", "home"):
+        return jsonify({"ok": False, "error": "action must be nudge or home"}), 400
+    try:
+        d_pan = max(-NUDGE_MAX_DEG, min(NUDGE_MAX_DEG, float(body.get("pan", 0))))
+        d_tilt = max(-NUDGE_MAX_DEG, min(NUDGE_MAX_DEG, float(body.get("tilt", 0))))
+    except (TypeError, ValueError):
+        return jsonify({"ok": False, "error": "pan and tilt must be numbers"}), 400
+    if not vision.request_aim(action, d_pan, d_tilt):
+        return jsonify({"ok": False, "error": "tracking is off on this node"}), 400
+    return jsonify({"ok": True})
 
 
 def _mjpeg(vision):
@@ -63,6 +80,10 @@ def create_app(state, vision, node_id: str, ir=None, telegram=None, cat_name: st
         state.add_event(node_id, "Test alert sent to Telegram" if ok else "Test alert failed")
         return jsonify({"ok": ok})
 
+    @app.post("/api/aim")
+    def api_aim():
+        return _aim(vision)
+
     @app.post("/api/ack")
     def api_ack():
         if on_ack:
@@ -80,6 +101,13 @@ def create_stream_app(vision):
         resp = _mjpeg(vision)
         resp.headers["Access-Control-Allow-Origin"] = "*"
         return resp
+
+    @app.post("/api/aim")
+    def api_aim():   # called cross-origin from Node A's dashboard (text/plain body: no preflight)
+        result = _aim(vision)
+        resp, code = result if isinstance(result, tuple) else (result, 200)
+        resp.headers["Access-Control-Allow-Origin"] = "*"
+        return resp, code
 
     @app.get("/health")
     def health():

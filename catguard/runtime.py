@@ -10,6 +10,7 @@ import os
 import threading
 import time
 
+from catguard.actuators.pan_tilt import Aimer, Tracker
 from catguard.common import config as config_mod
 from catguard.common import system
 from catguard.perception.activity import ActivityMeter
@@ -96,12 +97,47 @@ def build_breathing(cfg) -> BreathingEstimator | None:
                               min_quality=get(cfg, "breathing.min_quality", 8.0))
 
 
+def build_tracker(cfg, args) -> Tracker | None:
+    """Servos + tracking policy. Node A: ``pan_tilt`` (two axes); Node B: ``tilt`` (one axis)."""
+    if not get(cfg, "tracking.enabled", False):
+        return None
+    if get(cfg, "pan_tilt") is not None:
+        pan_gpio, tilt_gpio = get(cfg, "pan_tilt.pan_gpio"), get(cfg, "pan_tilt.tilt_gpio")
+        pan_lim = get(cfg, "pan_tilt.pan_limits_deg", [40, 140])
+        tilt_lim = get(cfg, "pan_tilt.tilt_limits_deg", [60, 120])
+    elif get(cfg, "tilt") is not None:
+        pan_gpio, tilt_gpio, pan_lim = None, get(cfg, "tilt.gpio"), [90, 90]
+        tilt_lim = get(cfg, "tilt.limits_deg", [60, 120])
+    else:
+        log.warning("tracking.enabled but no pan_tilt/tilt section; tracking off")
+        return None
+    try:
+        aimer = Aimer(pan_gpio, tilt_gpio, pan_limits=pan_lim, tilt_limits=tilt_lim,
+                      home=get(cfg, "tracking.home_deg", [90, 90]),
+                      min_pulse_ms=get(cfg, "tracking.min_pulse_ms", 0.5),
+                      max_pulse_ms=get(cfg, "tracking.max_pulse_ms", 2.5), mock=args.mock)
+    except Exception as exc:
+        log.warning("Servos unavailable, tracking off: %s", exc)
+        return None
+    aimer.go_home()
+    return Tracker(aimer, hfov_deg=get(cfg, "tracking.hfov_deg", 66.0), vfov_deg=get(cfg, "tracking.vfov_deg", 41.0),
+                   gain=get(cfg, "tracking.gain", 0.5), deadband=get(cfg, "tracking.deadband", 0.10),
+                   rest_deadband=get(cfg, "tracking.rest_deadband", 0.30),
+                   max_step_deg=get(cfg, "tracking.max_step_deg", 8.0),
+                   settle_s=get(cfg, "tracking.settle_s", 1.0), cooldown_s=get(cfg, "tracking.cooldown_s", 0.8),
+                   pan_invert=get(cfg, "tracking.pan_invert", False),
+                   tilt_invert=get(cfg, "tracking.tilt_invert", False),
+                   move=get(cfg, "tracking.move", True))
+
+
 def build_vision(cfg, args, ir, on_summary) -> VisionLoop:
     return VisionLoop(camera=build_camera(cfg, args), detector=build_detector(cfg, args),
                       activity=ActivityMeter(window_s=get(cfg, "activity.window_s", 8),
                                              rest_threshold=get(cfg, "activity.rest_threshold", 3.0)),
                       ir=ir, detect_every=get(cfg, "camera.detect_every_n_frames", 3),
-                      on_summary=on_summary, breathing=build_breathing(cfg))
+                      on_summary=on_summary, breathing=build_breathing(cfg),
+                      tracker=build_tracker(cfg, args), track_label=get(cfg, "tracking.target", "cat"),
+                      settle_s=get(cfg, "tracking.pause_after_move_s", 0.6))
 
 
 def every(seconds: float, fn, name: str) -> threading.Thread:

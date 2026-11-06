@@ -47,6 +47,12 @@ class ActivityMeter:
         self._last_seen = float("-inf")
         self._resting_since: float | None = None
 
+    def camera_moved(self) -> None:
+        """The camera itself moved: forget the reference crop and region, keep the rest timer.
+
+        Without this, the shifted image would read as a burst of cat motion."""
+        self._prev, self._roi = None, None
+
     def update(self, frame_bgr: np.ndarray, box, ts: float | None = None) -> dict:
         ts = ts or time.time()
         if box is None:
