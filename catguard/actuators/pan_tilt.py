@@ -10,20 +10,82 @@ their own 5 V supply, never the Pi.
 
 - Only when the cat has been seen continuously for ``settle_s`` (no chasing one-off detections).
 - Not inside a deadband around the centre, so a cat near the middle never moves the camera.
-- At most ``max_step_deg`` per step (steps are proportional to the error), and only every ``cooldown_s``, so the next detection sees
-  where the last step landed before another is taken (no overshoot or oscillation).
+- At most ``max_step_deg`` per step (steps are proportional to the error), and only every
+  ``cooldown_s``, so the next detection sees where the last step landed before another is taken
+  (no overshoot or oscillation).
 - While the cat rests, the deadband widens to ``rest_deadband``: a resting cat is re-centred
   only if it sits near the edge of the frame. Any camera move looks like motion to the activity
   and breathing estimators, so the camera stays still while they measure.
 
 Every move is reported to the caller, which pauses those estimators until the image settles
 and logs the move so the microphone can ignore servo noise.
+
+Servo pulses come from lgpio's ``tx_servo`` (1 us resolution). gpiozero's AngularServo is not
+used: on the Pi 5 its lgpio pin stores PWM duty as a whole percent, which at 50 Hz is 200 us,
+about 18 degrees per step, so 90 degrees lands on 81.
 """
+import glob
 import logging
 import threading
 import time
 
 log = logging.getLogger("catguard.aim")
+
+_chip = None
+
+
+def _gpio_chip():
+    """Open the Pi's main GPIO chip once (RP1 on the Pi 5, the BCM chip on earlier models)."""
+    global _chip
+    if _chip is None:
+        import lgpio
+        for path in sorted(glob.glob("/dev/gpiochip*"), key=lambda p: int(p.rsplit("chip", 1)[1])):
+            h = lgpio.gpiochip_open(int(path.rsplit("chip", 1)[1]))
+            label = lgpio.gpio_get_chip_info(h)[3]
+            if label.startswith(("pinctrl-rp1", "pinctrl-bcm")):
+                _chip = h
+                break
+            lgpio.gpiochip_close(h)
+        else:
+            raise RuntimeError("no Raspberry Pi GPIO chip found under /dev/gpiochip*")
+    return _chip
+
+
+class Servo:
+    """One hobby servo on a GPIO, 0-180 degrees, driven by lgpio.tx_servo."""
+
+    def __init__(self, gpio: int, min_pulse_ms: float = 0.5, max_pulse_ms: float = 2.5, hz: int = 50):
+        import lgpio
+        self._lg, self.gpio, self.hz = lgpio, gpio, hz
+        self.min_us, self.max_us = min_pulse_ms * 1000, max_pulse_ms * 1000
+        self._h = _gpio_chip()
+        lgpio.gpio_claim_output(self._h, gpio, 0)
+        self._angle = None
+
+    @property
+    def angle(self):
+        return self._angle
+
+    @angle.setter
+    def angle(self, deg: float) -> None:
+        deg = max(0.0, min(180.0, float(deg)))
+        us = int(round(self.min_us + deg / 180.0 * (self.max_us - self.min_us)))
+        rc = self._lg.tx_servo(self._h, self.gpio, us, self.hz)
+        if rc < 0:
+            raise RuntimeError(f"tx_servo on GPIO {self.gpio} failed: {self._lg.error_text(rc)}")
+        self._angle = deg
+
+    @property
+    def pulse_us(self):
+        return None if self._angle is None else round(self.min_us + self._angle / 180 * (self.max_us - self.min_us))
+
+    def detach(self) -> None:
+        """Stop the pulses; the servo holds its position mechanically and stops buzzing."""
+        self._lg.tx_servo(self._h, self.gpio, 0)
+
+    def close(self) -> None:
+        self.detach()
+        self._lg.gpio_free(self._h, self.gpio)
 
 
 class _MockServo:
@@ -44,10 +106,7 @@ class Aimer:
         if mock:
             make = _MockServo
         else:
-            from gpiozero import AngularServo
-            make = lambda pin: AngularServo(pin, min_angle=0, max_angle=180,  # noqa: E731
-                                            min_pulse_width=min_pulse_ms / 1000,
-                                            max_pulse_width=max_pulse_ms / 1000)
+            make = lambda pin: Servo(pin, min_pulse_ms, max_pulse_ms)  # noqa: E731
         self.pan = make(pan_gpio) if pan_gpio is not None else None
         self.tilt = make(tilt_gpio) if tilt_gpio is not None else None
         self.pan_limits, self.tilt_limits = tuple(pan_limits), tuple(tilt_limits)
