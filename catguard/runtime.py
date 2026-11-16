@@ -124,6 +124,12 @@ def build_tracker(cfg, args) -> Tracker | None:
     except Exception as exc:
         log.warning("Servos unavailable, tracking off: %s", exc)
         return None
+    if driver == "pca9685" and not args.mock:
+        # Freenove car: the same PCA9685 drives the wheels (channels 0-7). Make sure they are off.
+        from catguard.actuators.pan_tilt import _Pca9685
+        chip = _Pca9685.get(addr=int(str(get(cfg, "pan_tilt.i2c_addr", "0x40")), 0))
+        for ch in get(cfg, "pan_tilt.stop_channels", list(range(8))):
+            chip.set(ch, 0)
     aimer.go_home()
     return Tracker(aimer, hfov_deg=get(cfg, "tracking.hfov_deg", 66.0), vfov_deg=get(cfg, "tracking.vfov_deg", 41.0),
                    gain=get(cfg, "tracking.gain", 0.5), deadband=get(cfg, "tracking.deadband", 0.10),

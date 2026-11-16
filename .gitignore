@@ -8,6 +8,7 @@ __pycache__/
 config/node_a.yaml
 config/node_b.yaml
 config/demo_car_c.yaml
+config/node_a_car.yaml
 .env
 
 # Data recorded on the nodes (never commit video of someone's home)

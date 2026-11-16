@@ -10,6 +10,8 @@ and a web page with the annotated stream, the tracking state and manual arrows.
 Then open http://<pi address>:8080. Made for the Freenove 4WD car (pan/tilt on the shield's
 PCA9685, channels 8/9), but works with any `tracking`/`pan_tilt` config. The wheels are never
 driven: their PCA9685 channels are set to 0 at start-up and not touched again.
+For the full two-camera dashboard on the car, run Node A instead:
+    python -m nodes.node_a --config config/node_a_car.yaml
 """
 import argparse
 import logging
@@ -82,16 +84,6 @@ setInterval(poll, 500); poll();
 </script></body></html>"""
 
 
-def stop_wheels(cfg) -> None:
-    """Freenove shield: PCA9685 channels 0-7 drive the wheels. Make sure they are off."""
-    if runtime.get(cfg, "tracking.driver") != "pca9685":
-        return
-    from catguard.actuators.pan_tilt import _Pca9685
-    chip = _Pca9685.get(addr=int(str(runtime.get(cfg, "pan_tilt.i2c_addr", "0x40")), 0))
-    for ch in range(8):
-        chip.set(ch, 0)
-
-
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--config", default="config/demo_car_c.yaml")
@@ -100,8 +92,6 @@ def main() -> None:
     p.add_argument("--port", type=int, default=8080)
     args = p.parse_args()
     cfg = runtime.load_config(args)
-    if not args.mock:
-        stop_wheels(cfg)
 
     tracker = runtime.build_tracker(cfg, args)
     if tracker is None:

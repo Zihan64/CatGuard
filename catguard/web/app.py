@@ -84,6 +84,21 @@ def create_app(state, vision, node_id: str, ir=None, telegram=None, cat_name: st
     def api_aim():
         return _aim(vision)
 
+    @app.post("/api/mode")
+    def api_mode():
+        """{"move": true|false} switches tracking on / dry run; {"target": "cat"|"person"}."""
+        tracker = getattr(vision, "tracker", None)
+        if tracker is None:
+            return jsonify({"ok": False, "error": "tracking is off on this node"}), 400
+        body = request.get_json(silent=True) or {}
+        if "move" in body:
+            tracker.move = bool(body["move"])
+            state.add_event(node_id, "Tracking on" if tracker.move else "Tracking: dry run")
+        if body.get("target") in ("cat", "person"):
+            vision.track_label = body["target"]
+            state.add_event(node_id, f"Following: {vision.track_label}")
+        return jsonify({"ok": True, "move": tracker.move, "target": vision.track_label})
+
     @app.get("/api/history")
     def api_history():
         if recorder is None:

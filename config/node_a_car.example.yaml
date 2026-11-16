@@ -1,0 +1,102 @@
+# Node A running on the Freenove 4WD car (AntColony car C) for the live tracking demo:
+# Camera Module 3 Wide, pan/tilt on the car shield's PCA9685 (channels 8/9). No Sense HAT,
+# IR light or buzzer on the car. The wheels are never driven (their channels are set to 0).
+#   cp config/node_a_car.example.yaml config/node_a_car.yaml
+#   python -m nodes.node_a --config config/node_a_car.yaml
+node:
+  id: node_a
+  role: hub
+  cat_name: ""          # used in alerts and the dashboard
+
+mqtt:
+  host: 127.0.0.1       # Node A runs the Mosquitto broker
+  port: 1883
+  topic_prefix: catguard
+
+camera:
+  resolution: [1280, 720]
+  fps: 15
+  detect_every_n_frames: 2      # snappier tracking for the demo
+
+detector:
+  model: models/cat_detector.tflite   # scripts/get_models.sh downloads it
+  labels: models/coco_labels.txt
+  threshold: 0.45                     # a cat on a phone screen scores a bit lower
+  person_threshold: 0.6
+  threads: 4
+
+activity:
+  window_s: 8           # motion window for the resting heuristic
+  rest_threshold: 3.0   # mean frame-difference inside the cat box below this = resting
+
+breathing:              # breathing rate while the cat rests (optical flow in the cat's box)
+  enabled: true
+  window_s: 20          # seconds of stillness needed for a reading
+  move_limit: 0.06      # mean flow above this counts as movement and restarts the window
+  min_quality: 8.0      # spectral peak / median; lower readings are not reported
+
+ir_light:
+  enabled: false        # no IR light on the car
+  gpio: 18              # PWM through the D4184 MOSFET module
+  pwm_hz: 1000
+  duty_night: 0.4       # start here; raise only until the NoIR image is usable
+  dark_below: 40        # mean grey level that turns IR on in auto mode
+  bright_above: 110     # and turns it off again (hysteresis)
+
+pan_tilt:
+  pan_channel: 8        # PCA9685 channels on the Freenove shield
+  tilt_channel: 9
+  i2c_addr: "0x40"
+  pan_limits_deg: [30, 150]
+  tilt_limits_deg: [70, 140]
+
+tracking:               # servos follow the cat; bring-up steps in hardware/tracking.md
+  enabled: true
+  driver: pca9685
+  move: false           # start in dry run: logs "would move ..." only; set true once directions check out
+  target: cat           # "person" lets you bench-test by walking in front of the camera
+  pan_invert: false     # flip if the camera turns AWAY from the cat
+  tilt_invert: false
+  deadband: 0.10        # fraction of the frame around the centre where nothing moves
+  rest_deadband: 0.10   # demo: re-centre a still photo too (at home 0.30 keeps still on a resting cat)
+  max_step_deg: 8.0     # biggest single step (steps are proportional, so small near the centre)
+  gain: 0.5             # fraction of the angular error corrected per step
+  settle_s: 0.5         # cat must be seen this long before the camera moves
+  cooldown_s: 0.6       # minimum time between steps (keep above pause_after_move_s)
+  pause_after_move_s: 0.4  # activity/breathing paused while the image settles
+  hfov_deg: 79          # Camera Module 3 Wide in the 1536x864 sensor mode (a crop of the full 102 x 67)
+  vfov_deg: 48
+  home_deg: [90, 100]   # [pan, tilt] at start-up and for the dashboard's centre button
+  min_pulse_ms: 0.5     # SG90 / MG90S full range; gpiozero's default 1-2 ms only gives ~90 deg
+  max_pulse_ms: 2.5
+
+sensors:
+  sense_hat: false      # no Sense HAT on the car
+  ens160_aht21: false   # set true once wired
+  interval_s: 5
+
+buzzer:
+  gpio: 17
+
+alerts:
+  telegram_bot_token: ""   # from @BotFather
+  telegram_chat_id: ""     # from https://api.telegram.org/bot<TOKEN>/getUpdates
+
+web:
+  host: 0.0.0.0
+  port: 8080
+  peer_stream_url: http://catguard-b.local:8081/stream.mjpg   # Node B camera on the dashboard
+
+storage:                # history on Node A (both nodes); the baseline is learned from this
+  enabled: true
+  path: data/demo_car.db  # kept apart from the home recordings (the baseline must not see demo photos)
+  sample_every_s: 10
+  env_every_s: 60
+
+bouts:
+  min_rest_s: 120       # rest shorter than this is not a sleep bout
+  gap_s: 60             # interruptions shorter than this do not end a bout
+
+baseline:               # later milestone
+  warmup_days: 14
+  drift_days: 3

@@ -88,6 +88,12 @@
       <button data-p="0" data-t="5" title="Down">▼</button><button data-p="5" data-t="0" title="Right">▶</button>
       <button data-home="1" title="Back to centre">Centre</button>
     </div>
+    <div class="aim" id="mode-node_a">
+      <span class="muted">Tracking</span>
+      <button id="mode-track">Track</button><button id="mode-dry">Dry run</button>
+      <span class="muted" style="margin-left:12px">Follow</span>
+      <button id="target-cat">Cat</button><button id="target-person">Person</button>
+    </div>
     <dl id="info-node_a"></dl>
   </section>
 
@@ -216,6 +222,14 @@ function render(s) {
     $(`info-${id}`).innerHTML = n ? nodeRows(n) : '<dt>Status</dt><dd class="muted">waiting for first message</dd>';
     $(`aim-${id}`).style.display = (n && n.online && n.vision && n.vision.aim) ? 'flex' : 'none';
   }
+  const aimA = s.nodes.node_a && s.nodes.node_a.online && s.nodes.node_a.vision && s.nodes.node_a.vision.aim;
+  $('mode-node_a').style.display = aimA ? 'flex' : 'none';
+  if (aimA) {
+    $('mode-track').classList.toggle('active', aimA.mode === 'track');
+    $('mode-dry').classList.toggle('active', aimA.mode === 'dry-run');
+    $('target-cat').classList.toggle('active', aimA.target === 'cat');
+    $('target-person').classList.toggle('active', aimA.target === 'person');
+  }
   const seen = Object.entries(s.nodes).filter(([, n]) => n.online && n.vision && n.vision.cat_present);
   const pill = $('overall');
   pill.className = 'pill';
@@ -252,6 +266,12 @@ document.querySelectorAll('#ir-modes button').forEach(b => b.onclick = async () 
   await post('/api/ir', {mode: irMode, duty: $('duty').value / 100});
   poll();
 });
+const setMode = body => fetch('/api/mode', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                             body: JSON.stringify(body)}).then(poll);
+$('mode-track').onclick = () => setMode({move: true});
+$('mode-dry').onclick = () => setMode({move: false});
+$('target-cat').onclick = () => setMode({target: 'cat'});
+$('target-person').onclick = () => setMode({target: 'person'});
 const PEER = {{ peer_stream_url|tojson }};
 for (const id of ['node_a', 'node_b']) {
   const url = id === 'node_a' ? '/api/aim' : (PEER ? new URL(PEER).origin + '/api/aim' : null);
