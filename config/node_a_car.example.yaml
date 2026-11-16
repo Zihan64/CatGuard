@@ -47,7 +47,7 @@ pan_tilt:
   pan_channel: 8        # PCA9685 channels on the Freenove shield
   tilt_channel: 9
   i2c_addr: "0x40"
-  pan_limits_deg: [30, 150]
+  pan_limits_deg: [50, 170]   # straight ahead is ~110 on our car
   tilt_limits_deg: [70, 140]
 
 tracking:               # servos follow the cat; bring-up steps in hardware/tracking.md
@@ -55,7 +55,7 @@ tracking:               # servos follow the cat; bring-up steps in hardware/trac
   driver: pca9685
   move: false           # start in dry run: logs "would move ..." only; set true once directions check out
   target: cat           # "person" lets you bench-test by walking in front of the camera
-  pan_invert: false     # flip if the camera turns AWAY from the cat
+  pan_invert: true      # Freenove pan servo: a larger angle turns the camera LEFT (checked 2026-11-16)
   tilt_invert: false
   deadband: 0.10        # fraction of the frame around the centre where nothing moves
   rest_deadband: 0.10   # demo: re-centre a still photo too (at home 0.30 keeps still on a resting cat)
@@ -66,7 +66,7 @@ tracking:               # servos follow the cat; bring-up steps in hardware/trac
   pause_after_move_s: 0.4  # activity/breathing paused while the image settles
   hfov_deg: 79          # Camera Module 3 Wide in the 1536x864 sensor mode (a crop of the full 102 x 67)
   vfov_deg: 48
-  home_deg: [90, 100]   # [pan, tilt] at start-up and for the dashboard's centre button
+  home_deg: [110, 100]   # [pan, tilt] at start-up and for the dashboard's centre button
   min_pulse_ms: 0.5     # SG90 / MG90S full range; gpiozero's default 1-2 ms only gives ~90 deg
   max_pulse_ms: 2.5
 

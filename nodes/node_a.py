@@ -8,6 +8,8 @@ the context check on top of the state collected here.
     python -m nodes.node_a --mock               # anywhere, no hardware
     python -m nodes.node_a --video cat.mp4      # real detector on a recorded clip
 """
+import logging
+
 from catguard import runtime
 from catguard.alerts.telegram import Telegram
 from catguard.common.mqtt import Bus
@@ -21,6 +23,7 @@ get = runtime.get
 def main() -> None:
     args = runtime.parse_args("config/node_a.yaml")
     cfg = runtime.load_config(args)
+    logging.getLogger("werkzeug").setLevel(logging.WARNING)   # no line per dashboard poll
     node_id = get(cfg, "node.id", "node_a")
     state = NodeState()
 
