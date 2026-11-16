@@ -1,0 +1,48 @@
+# Live "camera follows the cat" demo on the Freenove 4WD car (AntColony car C):
+# Camera Module 3 Wide, pan/tilt servos on the shield's PCA9685 (channels 8/9, I2C 0x40).
+#   cp config/demo_car_c.example.yaml config/demo_car_c.yaml
+#   python scripts/demo_follow.py
+node:
+  id: demo
+
+camera:
+  resolution: [1280, 720]
+  fps: 15
+  detect_every_n_frames: 2   # detect on every 2nd frame: snappier than the home nodes
+
+detector:
+  model: models/cat_detector.tflite
+  labels: models/coco_labels.txt
+  threshold: 0.45            # a cat on a phone screen or a print scores a bit lower than a real cat
+  person_threshold: 0.6
+
+pan_tilt:
+  pan_channel: 8             # PCA9685 channels (Freenove: servo 0 = horizontal on ch 8, servo 1 = vertical on ch 9)
+  tilt_channel: 9
+  i2c_addr: "0x40"
+  pan_limits_deg: [30, 150]
+  tilt_limits_deg: [70, 140] # check with scripts/aim.py first: the camera bracket may hit the chassis
+
+tracking:
+  enabled: true
+  driver: pca9685
+  move: false                # start in dry run; switch to "Track" on the demo page
+  target: cat                # "person" for a quick check by walking past
+  pan_invert: false          # flip if the camera turns AWAY from the cat (the page's arrows show it)
+  tilt_invert: false
+  deadband: 0.10
+  rest_deadband: 0.10        # demo: re-centre a still photo too (the home nodes hold still on a resting cat)
+  max_step_deg: 8.0
+  gain: 0.5
+  settle_s: 0.5
+  cooldown_s: 0.6
+  pause_after_move_s: 0.4
+  hfov_deg: 102              # Camera Module 3 Wide
+  vfov_deg: 67
+  home_deg: [90, 100]
+  min_pulse_ms: 0.5
+  max_pulse_ms: 2.5
+
+activity:
+  window_s: 8
+  rest_threshold: 3.0

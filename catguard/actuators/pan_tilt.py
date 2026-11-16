@@ -20,7 +20,13 @@ their own 5 V supply, never the Pi.
 Every move is reported to the caller, which pauses those estimators until the image settles
 and logs the move so the microphone can ignore servo noise.
 
-Servo pulses come from lgpio's ``tx_servo`` (1 us resolution). gpiozero's AngularServo is not
+Two servo drivers:
+- ``Servo``         a servo wired straight to a Pi GPIO (Node A: GPIO 12/13), via lgpio's
+                    ``tx_servo`` (1 us resolution).
+- ``Pca9685Servo``  a servo on a PCA9685 PWM chip over I2C, e.g. the Freenove 4WD car's shield
+                    (pan/tilt on channels 8/9; channels 0-7 drive the wheels and are left stopped).
+
+For the GPIO driver: gpiozero's AngularServo is not
 used: on the Pi 5 its lgpio pin stores PWM duty as a whole percent, which at 50 Hz is 200 us,
 about 18 degrees per step, so 90 degrees lands on 81.
 """
@@ -99,14 +105,89 @@ class _MockServo:
         pass
 
 
+class _Pca9685:
+    """The PCA9685 at 50 Hz, shared by the servos on it (opened once)."""
+    _shared: dict = {}
+
+    def __init__(self, bus: int = 1, addr: int = 0x40):
+        try:
+            from smbus2 import SMBus
+        except ImportError:
+            from smbus import SMBus
+        self.bus, self.addr, self.lock = SMBus(bus), addr, threading.Lock()
+        w, r = self.bus.write_byte_data, self.bus.read_byte_data
+        w(addr, 0x00, 0x00)                                         # MODE1: wake
+        prescale = int(25000000.0 / 4096.0 / 50.0 - 1.0 + 0.5)     # 50 Hz
+        old = r(addr, 0x00)
+        w(addr, 0x00, (old & 0x7F) | 0x10)                          # sleep to set the prescaler
+        w(addr, 0xFE, prescale)
+        w(addr, 0x00, old)
+        time.sleep(0.005)
+        w(addr, 0x00, old | 0x80)                                   # restart
+
+    @classmethod
+    def get(cls, bus: int = 1, addr: int = 0x40) -> "_Pca9685":
+        if (bus, addr) not in cls._shared:
+            cls._shared[(bus, addr)] = cls(bus, addr)
+        return cls._shared[(bus, addr)]
+
+    def set(self, ch: int, off_ticks: int) -> None:
+        """Pulse from tick 0 to off_ticks (0 = no pulse at all)."""
+        reg = 0x06 + 4 * ch
+        with self.lock:
+            for i, v in enumerate((0, 0, off_ticks & 0xFF, (off_ticks >> 8) & 0x0F)):
+                self.bus.write_byte_data(self.addr, reg + i, v)
+
+
+class Pca9685Servo:
+    """One hobby servo on a PCA9685 channel, 0-180 degrees, same interface as ``Servo``."""
+
+    def __init__(self, channel: int, min_pulse_ms: float = 0.5, max_pulse_ms: float = 2.5,
+                 bus: int = 1, addr: int = 0x40):
+        self.chip, self.channel = _Pca9685.get(bus, addr), channel
+        self.min_us, self.max_us = min_pulse_ms * 1000, max_pulse_ms * 1000
+        self._angle = None
+
+    @property
+    def angle(self):
+        return self._angle
+
+    @angle.setter
+    def angle(self, deg: float) -> None:
+        deg = max(0.0, min(180.0, float(deg)))
+        us = self.min_us + deg / 180.0 * (self.max_us - self.min_us)
+        self.chip.set(self.channel, int(round(us * 4096 / 20000)))   # 20 ms period, ~4.9 us per tick
+        self._angle = deg
+
+    @property
+    def pulse_us(self):
+        return None if self._angle is None else round(self.min_us + self._angle / 180 * (self.max_us - self.min_us))
+
+    def detach(self) -> None:
+        self.chip.set(self.channel, 0)
+
+    def close(self) -> None:
+        self.detach()
+
+
+def make_servo(pin: int, driver: str = "gpio", min_pulse_ms: float = 0.5, max_pulse_ms: float = 2.5,
+               i2c_bus: int = 1, i2c_addr: int = 0x40):
+    """``pin`` is a GPIO number for driver "gpio", a PCA9685 channel for driver "pca9685"."""
+    if driver == "pca9685":
+        return Pca9685Servo(pin, min_pulse_ms, max_pulse_ms, i2c_bus, i2c_addr)
+    return Servo(pin, min_pulse_ms, max_pulse_ms)
+
+
 class Aimer:
     def __init__(self, pan_gpio: int | None, tilt_gpio: int | None, pan_limits=(40, 140),
                  tilt_limits=(60, 120), home=(90, 90), min_pulse_ms: float = 0.5,
-                 max_pulse_ms: float = 2.5, hold_s: float = 0.4, mock: bool = False):
+                 max_pulse_ms: float = 2.5, hold_s: float = 0.4, mock: bool = False,
+                 driver: str = "gpio", i2c_bus: int = 1, i2c_addr: int = 0x40):
+        """pan_gpio / tilt_gpio are GPIO numbers, or PCA9685 channels when driver="pca9685"."""
         if mock:
             make = _MockServo
         else:
-            make = lambda pin: Servo(pin, min_pulse_ms, max_pulse_ms)  # noqa: E731
+            make = lambda pin: make_servo(pin, driver, min_pulse_ms, max_pulse_ms, i2c_bus, i2c_addr)  # noqa: E731
         self.pan = make(pan_gpio) if pan_gpio is not None else None
         self.tilt = make(tilt_gpio) if tilt_gpio is not None else None
         self.pan_limits, self.tilt_limits = tuple(pan_limits), tuple(tilt_limits)

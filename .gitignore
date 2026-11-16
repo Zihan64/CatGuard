@@ -7,6 +7,7 @@ __pycache__/
 # Local config and secrets
 config/node_a.yaml
 config/node_b.yaml
+config/demo_car_c.yaml
 .env
 
 # Data recorded on the nodes (never commit video of someone's home)

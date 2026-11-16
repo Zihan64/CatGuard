@@ -101,8 +101,12 @@ def build_tracker(cfg, args) -> Tracker | None:
     """Servos + tracking policy. Node A: ``pan_tilt`` (two axes); Node B: ``tilt`` (one axis)."""
     if not get(cfg, "tracking.enabled", False):
         return None
+    driver = get(cfg, "tracking.driver", "gpio")
     if get(cfg, "pan_tilt") is not None:
-        pan_gpio, tilt_gpio = get(cfg, "pan_tilt.pan_gpio"), get(cfg, "pan_tilt.tilt_gpio")
+        if driver == "pca9685":     # e.g. the Freenove 4WD car: pan/tilt on the shield's PCA9685
+            pan_gpio, tilt_gpio = get(cfg, "pan_tilt.pan_channel", 8), get(cfg, "pan_tilt.tilt_channel", 9)
+        else:
+            pan_gpio, tilt_gpio = get(cfg, "pan_tilt.pan_gpio"), get(cfg, "pan_tilt.tilt_gpio")
         pan_lim = get(cfg, "pan_tilt.pan_limits_deg", [40, 140])
         tilt_lim = get(cfg, "pan_tilt.tilt_limits_deg", [60, 120])
     elif get(cfg, "tilt") is not None:
@@ -115,7 +119,8 @@ def build_tracker(cfg, args) -> Tracker | None:
         aimer = Aimer(pan_gpio, tilt_gpio, pan_limits=pan_lim, tilt_limits=tilt_lim,
                       home=get(cfg, "tracking.home_deg", [90, 90]),
                       min_pulse_ms=get(cfg, "tracking.min_pulse_ms", 0.5),
-                      max_pulse_ms=get(cfg, "tracking.max_pulse_ms", 2.5), mock=args.mock)
+                      max_pulse_ms=get(cfg, "tracking.max_pulse_ms", 2.5), mock=args.mock,
+                      driver=driver, i2c_addr=int(str(get(cfg, "pan_tilt.i2c_addr", "0x40")), 0))
     except Exception as exc:
         log.warning("Servos unavailable, tracking off: %s", exc)
         return None
