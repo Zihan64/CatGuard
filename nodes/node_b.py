@@ -29,12 +29,13 @@ def main() -> None:
 
     ir = runtime.build_ir(cfg, args)
     env = runtime.build_env(cfg, args)
+    read_env = runtime.env_reader(env, runtime.build_mic(cfg, args))
     vision = runtime.build_vision(cfg, args, ir, lambda summary: bus.publish("vision", summary))
     vision.start()
     runtime.park_on_exit(vision)
     runtime.log.info("Node B camera mount: %s", "pan_tilt" if vision.tracker else "fixed")
 
-    runtime.every(get(cfg, "sensors.interval_s", 5), lambda: bus.publish("environment", env.read()), "env")
+    runtime.every(get(cfg, "sensors.interval_s", 5), lambda: bus.publish("environment", read_env()), "env")
     runtime.every(10, lambda: bus.publish("status", runtime.pi_status(args)), "status")
 
     app = create_stream_app(vision)

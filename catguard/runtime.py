@@ -22,6 +22,7 @@ from catguard.perception.cat_detector import CatDetector, MockDetector
 from catguard.sensing.camera import Camera
 from catguard.sensing.env_sensors import EnvSensors
 from catguard.sensing.ir_light import IRLight
+from catguard.sensing.microphone import Microphone
 from catguard.vision import VisionLoop
 
 log = logging.getLogger("catguard")
@@ -106,6 +107,37 @@ def build_env(cfg, args, sense=None) -> EnvSensors:
                      mock=args.mock, sense=sense)
     env.start()
     return env
+
+
+def build_mic(cfg, args) -> Microphone | None:
+    """The USB microphone, or None when it is off, mocked, or missing (logged, not fatal)."""
+    if not get(cfg, "microphone.enabled", False) or args.mock:
+        return None
+    mic = Microphone(device=get(cfg, "microphone.device", None),
+                     noise_event_db=get(cfg, "microphone.noise_event_db", 15),
+                     floor_window_s=get(cfg, "microphone.floor_window_s", 60))
+    try:
+        mic.start()
+    except Exception as exc:
+        log.warning("Microphone unavailable: %s", exc)
+        return None
+    return mic
+
+
+def env_reader(env, mic):
+    """``env.read()`` plus the microphone's levels and the noise events since the last read."""
+    def read() -> dict:
+        out = env.read()
+        if mic is not None:
+            out.update(mic.reading())
+            out["sensors"] = list(out.get("sensors", [])) + ["microphone"]
+            events = []
+            while (ev := mic.poll_event()) is not None:
+                events.append(ev)
+            if events:
+                out["noise_events"] = events
+        return out
+    return read
 
 
 def build_breathing(cfg) -> BreathingEstimator | None:

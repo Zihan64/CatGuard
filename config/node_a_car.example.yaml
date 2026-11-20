@@ -75,6 +75,12 @@ sensors:
   ens160_aht21: false   # set true once wired
   interval_s: 5
 
+microphone:
+  enabled: true         # USB mic: noise level and noise events; audio is never stored
+  device: USB           # part of the device name, an index, or empty for the first input
+  noise_event_db: 15    # an event = this many dB above the room's background
+  floor_window_s: 60    # background = quiet level over this many seconds
+
 buzzer:
   gpio: 17
 

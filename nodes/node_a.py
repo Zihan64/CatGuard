@@ -17,6 +17,7 @@ from catguard.alerts.monitor import AlertMonitor
 from catguard.alerts.telegram import Telegram
 from catguard.common.mqtt import Bus
 from catguard.common.state import NodeState
+from catguard.sensing.microphone import describe as describe_noise
 from catguard.storage.recorder import Recorder
 from catguard.web.app import create_app
 
@@ -52,13 +53,21 @@ def main() -> None:
     vision = runtime.build_vision(cfg, args, ir, on_vision)
     vision.start()
 
-    runtime.every(get(cfg, "sensors.interval_s", 5), lambda: state.update(node_id, "environment", env.read()), "env")
+    read_env = runtime.env_reader(env, runtime.build_mic(cfg, args))
+
+    def on_env(nid: str, payload: dict) -> None:   # both nodes: noise events go to the event log
+        for ev in payload.pop("noise_events", []):
+            state.add_event(nid, describe_noise(ev), ev["ts"])   # when it happened, not when read
+        state.update(nid, "environment", payload)
+
+    runtime.every(get(cfg, "sensors.interval_s", 5), lambda: on_env(node_id, read_env()), "env")
     runtime.every(10, lambda: state.update(node_id, "status", runtime.pi_status(args)), "status")
 
     bus = Bus(get(cfg, "mqtt.host", "127.0.0.1"), get(cfg, "mqtt.port", 1883),
               get(cfg, "mqtt.topic_prefix", "catguard"), node_id)
     for kind in ("vision", "environment", "status"):
-        bus.subscribe(kind, lambda nid, payload, kind=kind: nid != node_id and state.update(nid, kind, payload))
+        handler = on_env if kind == "environment" else (lambda nid, payload, kind=kind: state.update(nid, kind, payload))
+        bus.subscribe(kind, lambda nid, payload, h=handler: nid != node_id and h(nid, payload))
 
     recorder = None
     if get(cfg, "storage.enabled", True):

@@ -10,6 +10,7 @@ def cb(indata, frames, t, status):
     levels.append(20 * np.log10(rms))
     print(f"{levels[-1]:6.1f} dB  " + "#" * int(max(0, levels[-1] + 60)), end="\r")
 
-with sd.InputStream(samplerate=16000, channels=1, callback=cb):
+# the SunFounder USB mic records only at 44.1 / 48 kHz (16 kHz fails with "Invalid sample rate")
+with sd.InputStream(samplerate=48000, channels=1, callback=cb):
     time.sleep(10)
 print(f"\nfloor ~{np.percentile(levels, 10):.1f} dB, peak {max(levels):.1f} dB")

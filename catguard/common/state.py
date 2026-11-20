@@ -31,8 +31,8 @@ class NodeState:
             node["last_seen"] = time.time()
         self._notify(new)
 
-    def add_event(self, node_id: str, text: str) -> None:
-        ev = {"ts": time.time(), "node": node_id, "text": text}
+    def add_event(self, node_id: str, text: str, ts: float | None = None) -> None:
+        ev = {"ts": ts or time.time(), "node": node_id, "text": text}
         with self._lock:
             self._events.appendleft(ev)
         self._notify([ev])

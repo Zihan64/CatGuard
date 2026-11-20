@@ -223,6 +223,7 @@ function nodeRows(n) {
   if (e.temp_c !== undefined) rows.push(['Room', `${e.temp_c} °C · ${fmt(e.rh, '% RH')}`]);
   if (e.pressure_hpa !== undefined) rows.push(['Pressure', `${e.pressure_hpa} hPa`]);
   if (e.lux !== undefined) rows.push(['Light sensor', `${e.lux}`]);
+  if (e.noise_db !== undefined) rows.push(['Sound', `${e.noise_db} dBFS${e.noise_floor_db !== undefined ? ` · background ${e.noise_floor_db}` : ''} · peak ${fmt(e.noise_peak_db)}`]);
   if (e.aqi !== undefined) rows.push(['Air', `AQI ${e.aqi} · TVOC ${fmt(e.tvoc_ppb, ' ppb')} · eCO₂ ${fmt(e.eco2_ppm, ' ppm')}`]);
   if (st.cpu_temp_c !== undefined) {
     const flags = (st.throttle_flags || []).filter(f => f.endsWith('now'));
