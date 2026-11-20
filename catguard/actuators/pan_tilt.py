@@ -239,6 +239,17 @@ class Aimer:
                 "tilt": None if self.tilt_deg is None else round(self.tilt_deg, 1),
                 "moves": self.moves, "last_move_ts": round(self.last_move_ts, 2)}
 
+    def park(self, settle_s: float = 0.6) -> None:
+        """Go home, give the servos time to get there, then release them.
+
+        Used when a node stops, so a detachable pan-tilt is left straight and limp and can be
+        unplugged and lifted off."""
+        self.go_home()
+        time.sleep(settle_s)
+        if self._release:
+            self._release.cancel()
+        self._detach()
+
     def _detach(self) -> None:
         with self._lock:
             for s in (self.pan, self.tilt):

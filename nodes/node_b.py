@@ -4,7 +4,12 @@ Runs detection locally and publishes vision, environment and health messages to 
 MQTT. It also serves its own camera stream, which Node A's dashboard embeds. All learning
 happens on Node A; Node B only reports.
 
+The camera is detachable: it works on the breadboard pan-tilt (``mount: pan_tilt``, tracks the
+cat) or on a plain stand (``mount: fixed``, servos never touched). ``--mount`` overrides the
+config for one run. On stop the pan-tilt is parked at home and released.
+
     python -m nodes.node_b
+    python -m nodes.node_b --mount fixed
     python -m nodes.node_b --mock
 """
 from catguard import runtime
@@ -26,6 +31,8 @@ def main() -> None:
     env = runtime.build_env(cfg, args)
     vision = runtime.build_vision(cfg, args, ir, lambda summary: bus.publish("vision", summary))
     vision.start()
+    runtime.park_on_exit(vision)
+    runtime.log.info("Node B camera mount: %s", "pan_tilt" if vision.tracker else "fixed")
 
     runtime.every(get(cfg, "sensors.interval_s", 5), lambda: bus.publish("environment", env.read()), "env")
     runtime.every(10, lambda: bus.publish("status", runtime.pi_status(args)), "status")

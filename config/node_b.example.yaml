@@ -3,6 +3,11 @@ node:
   id: node_b
   role: satellite
 
+# Detachable camera. pan_tilt: on the breadboard pan-tilt (2 x SG90), follows the cat.
+# fixed: on a plain stand; the servos and GPIO 12/13 are never touched.
+# Override for one run without editing this file: python -m nodes.node_b --mount fixed
+mount: pan_tilt
+
 mqtt:
   host: catguard-a.local   # Node A's hostname (or IP) on the home network
   port: 1883
@@ -38,12 +43,13 @@ ir_light:
   dark_below: 40
   bright_above: 110
 
-tilt:                   # one axis on Node B
-  gpio: 12
-  limits_deg: [60, 120]
+pan_tilt:               # XiaoR Geek mini pan-tilt, servos powered from the breadboard supply
+  pan_gpio: 12          # pin 32
+  tilt_gpio: 13         # pin 33
+  pan_limits_deg: [40, 140]
+  tilt_limits_deg: [60, 120]
 
-tracking:               # servos follow the cat; bring-up steps in hardware/tracking.md
-  enabled: true
+tracking:               # used when mount is pan_tilt; bring-up steps in hardware/tracking.md
   move: false           # start in dry run: logs "would move ..." only; set true once directions check out
   target: cat           # "person" lets you bench-test by walking in front of the camera
   pan_invert: false     # flip if the camera turns AWAY from the cat
@@ -55,9 +61,10 @@ tracking:               # servos follow the cat; bring-up steps in hardware/trac
   settle_s: 1.0         # cat must be seen this long before the camera moves
   cooldown_s: 0.8       # minimum time between steps (keep above pause_after_move_s)
   pause_after_move_s: 0.6  # activity/breathing paused while the image settles
-  hfov_deg: 66          # IMX708 standard lens (wide lens: 102 x 67)
-  vfov_deg: 41
-  home_deg: [90, 90]    # [pan, tilt] at start-up and for the dashboard's centre button
+  hfov_deg: 79          # 120 deg IMX708 at 1280x720 (the sensor mode crops); standard lens: 66 x 41
+  vfov_deg: 48
+  home_deg: [90, 90]    # [pan, tilt] at start-up, for the dashboard's centre button and when parked
+                        # find it with: python scripts/aim.py 90 90
   min_pulse_ms: 0.5     # SG90 / MG90S full range; gpiozero's default 1-2 ms only gives ~90 deg
   max_pulse_ms: 2.5
 

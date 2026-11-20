@@ -130,6 +130,7 @@ class VisionLoop(threading.Thread):
                     "ir_duty": round(self.ir.duty, 2) if self.ir else None,
                     "ir_mode": self.ir.mode if self.ir else None,
                     "aim": self._aim_summary(),
+                    "mount": "fixed" if self.tracker is None else "pan_tilt",
                 }
                 detect_ms.clear()
                 if self.on_summary:

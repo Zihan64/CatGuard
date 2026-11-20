@@ -1,8 +1,8 @@
 """Point the servos at fixed angles: centring before mounting, and finding home_deg.
 
-    python scripts/aim.py 90 90          # Node A: pan 90, tilt 90 (straight ahead)
+    python scripts/aim.py 90 90          # GPIO pan-tilt (Node B, or a breadboard Node A): pan 90, tilt 90
     python scripts/aim.py 85 95          # try an offset; put the result in tracking.home_deg
-    python scripts/aim.py --tilt-only 90 # Node B: tilt on GPIO 12
+    python scripts/aim.py --tilt-only 90 # a single servo on GPIO 12
     python scripts/aim.py --pca9685 90 100   # Freenove car: PCA9685 channels 8 (pan) / 9 (tilt)
 
 Uses the node's own servo driver (lgpio, 1 us pulses, 0.5-2.5 ms range). The servos are
@@ -17,10 +17,10 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from catguard.actuators.pan_tilt import make_servo  # noqa: E402
 
 p = argparse.ArgumentParser()
-p.add_argument("angles", type=float, nargs="+", help="pan tilt (Node A) or tilt (with --tilt-only)")
+p.add_argument("angles", type=float, nargs="+", help="pan tilt, or tilt with --tilt-only")
 p.add_argument("--pan-gpio", type=int, default=12)
 p.add_argument("--tilt-gpio", type=int, default=13)
-p.add_argument("--tilt-only", action="store_true", help="one servo (Node B) on GPIO 12")
+p.add_argument("--tilt-only", action="store_true", help="one servo on GPIO 12")
 p.add_argument("--hold", type=float, default=1.5)
 p.add_argument("--pca9685", action="store_true", help="servos on a PCA9685 (Freenove car): pins are channels")
 a = p.parse_args()

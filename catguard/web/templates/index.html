@@ -90,9 +90,9 @@
     </div>
     <div class="aim" id="mode-node_a">
       <span class="muted">Tracking</span>
-      <button id="mode-track">Track</button><button id="mode-dry">Dry run</button>
+      <button data-move="1">Track</button><button data-move="0">Dry run</button>
       <span class="muted" style="margin-left:12px">Follow</span>
-      <button id="target-cat">Cat</button><button id="target-person">Person</button>
+      <button data-target="cat">Cat</button><button data-target="person">Person</button>
     </div>
     <dl id="info-node_a"></dl>
   </section>
@@ -108,8 +108,15 @@
     </div>
     <div class="aim" id="aim-node_b">
       <span class="muted">Point camera</span>
-      <button data-p="0" data-t="-5" title="Up">▲</button><button data-p="0" data-t="5" title="Down">▼</button>
+      <button data-p="-5" data-t="0" title="Left">◀</button><button data-p="0" data-t="-5" title="Up">▲</button>
+      <button data-p="0" data-t="5" title="Down">▼</button><button data-p="5" data-t="0" title="Right">▶</button>
       <button data-home="1" title="Back to centre">Centre</button>
+    </div>
+    <div class="aim" id="mode-node_b">
+      <span class="muted">Tracking</span>
+      <button data-move="1">Track</button><button data-move="0">Dry run</button>
+      <span class="muted" style="margin-left:12px">Follow</span>
+      <button data-target="cat">Cat</button><button data-target="person">Person</button>
     </div>
     <dl id="info-node_b"></dl>
   </section>
@@ -202,6 +209,8 @@ function nodeRows(n) {
     const mode = a.mode === 'track' ? `<span class="ok">tracking ${esc(a.target)}</span>` : `<span class="warn">dry run</span>`;
     const last = a.last_step ? ` · last step ${a.last_step.d_pan >= 0 ? '+' : ''}${a.last_step.d_pan}° / ${a.last_step.d_tilt >= 0 ? '+' : ''}${a.last_step.d_tilt}°` : '';
     rows.push(['Camera', `${ang} · ${mode}${a.moving ? ' · moving' : ''} · ${a.moves} moves${last}`]);
+  } else if (v.mount === 'fixed') {
+    rows.push(['Camera', '<span class="muted">fixed mount</span>']);
   }
   if (e.temp_c !== undefined) rows.push(['Room', `${e.temp_c} °C · ${fmt(e.rh, '% RH')}`]);
   if (e.pressure_hpa !== undefined) rows.push(['Pressure', `${e.pressure_hpa} hPa`]);
@@ -220,15 +229,18 @@ function render(s) {
     const n = s.nodes[id];
     $(`dot-${id}`).classList.toggle('on', !!(n && n.online));
     $(`info-${id}`).innerHTML = n ? nodeRows(n) : '<dt>Status</dt><dd class="muted">waiting for first message</dd>';
-    $(`aim-${id}`).style.display = (n && n.online && n.vision && n.vision.aim) ? 'flex' : 'none';
-  }
-  const aimA = s.nodes.node_a && s.nodes.node_a.online && s.nodes.node_a.vision && s.nodes.node_a.vision.aim;
-  $('mode-node_a').style.display = aimA ? 'flex' : 'none';
-  if (aimA) {
-    $('mode-track').classList.toggle('active', aimA.mode === 'track');
-    $('mode-dry').classList.toggle('active', aimA.mode === 'dry-run');
-    $('target-cat').classList.toggle('active', aimA.target === 'cat');
-    $('target-person').classList.toggle('active', aimA.target === 'person');
+    const aim = n && n.online && n.vision && n.vision.aim;
+    $(`aim-${id}`).style.display = aim ? 'flex' : 'none';
+    $(`mode-${id}`).style.display = aim ? 'flex' : 'none';
+    if (!aim) continue;
+    // a one-axis mount has no pan (or no tilt): hide the arrows that would do nothing
+    document.querySelectorAll(`#aim-${id} button[data-p]`).forEach(b => {
+      b.style.display = (+b.dataset.p && aim.pan == null) || (+b.dataset.t && aim.tilt == null) ? 'none' : '';
+    });
+    document.querySelectorAll(`#mode-${id} button[data-move]`).forEach(b =>
+      b.classList.toggle('active', (b.dataset.move === '1') === (aim.mode === 'track')));
+    document.querySelectorAll(`#mode-${id} button[data-target]`).forEach(b =>
+      b.classList.toggle('active', b.dataset.target === aim.target));
   }
   const seen = Object.entries(s.nodes).filter(([, n]) => n.online && n.vision && n.vision.cat_present);
   const pill = $('overall');
@@ -266,22 +278,19 @@ document.querySelectorAll('#ir-modes button').forEach(b => b.onclick = async () 
   await post('/api/ir', {mode: irMode, duty: $('duty').value / 100});
   poll();
 });
-const setMode = body => fetch('/api/mode', {method: 'POST', headers: {'Content-Type': 'application/json'},
-                                             body: JSON.stringify(body)}).then(poll);
-$('mode-track').onclick = () => setMode({move: true});
-$('mode-dry').onclick = () => setMode({move: false});
-$('target-cat').onclick = () => setMode({target: 'cat'});
-$('target-person').onclick = () => setMode({target: 'person'});
 const PEER = {{ peer_stream_url|tojson }};
 for (const id of ['node_a', 'node_b']) {
-  const url = id === 'node_a' ? '/api/aim' : (PEER ? new URL(PEER).origin + '/api/aim' : null);
-  document.querySelectorAll(`#aim-${id} button`).forEach(b => b.onclick = async () => {
-    if (!url) return;
-    const body = b.dataset.home ? {action: 'home'} : {action: 'nudge', pan: +b.dataset.p, tilt: +b.dataset.t};
-    // text/plain keeps the cross-origin call to Node B a simple request (no preflight)
-    try { await fetch(url, {method: 'POST', body: JSON.stringify(body)}); } catch (e) {}
+  const base = id === 'node_a' ? '' : (PEER ? new URL(PEER).origin : null);
+  // text/plain keeps the cross-origin calls to Node B simple requests (no preflight)
+  const send = async (path, body) => {
+    if (base === null) return;
+    try { await fetch(base + path, {method: 'POST', body: JSON.stringify(body)}); } catch (e) {}
     poll();
-  });
+  };
+  document.querySelectorAll(`#aim-${id} button`).forEach(b => b.onclick = () =>
+    send('/api/aim', b.dataset.home ? {action: 'home'} : {action: 'nudge', pan: +b.dataset.p, tilt: +b.dataset.t}));
+  document.querySelectorAll(`#mode-${id} button`).forEach(b => b.onclick = () =>
+    send('/api/mode', b.dataset.move !== undefined ? {move: b.dataset.move === '1'} : {target: b.dataset.target}));
 }
 $('duty').oninput = () => $('duty-val').textContent = `${$('duty').value}%`;
 $('duty').onchange = () => post('/api/ir', {mode: irMode, duty: $('duty').value / 100});

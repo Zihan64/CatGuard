@@ -1,12 +1,13 @@
+# Template: scripts/install_service.sh fills in @USER@, @REPO@ and @ARGS@.
 [Unit]
 Description=CatGuard Node A (hub)
 After=network-online.target mosquitto.service
 Wants=network-online.target
 
 [Service]
-User=pi
-WorkingDirectory=/home/pi/CatGuard
-ExecStart=/home/pi/CatGuard/.venv/bin/python -m nodes.node_a
+User=@USER@
+WorkingDirectory=@REPO@
+ExecStart=@REPO@/.venv/bin/python -m nodes.node_a @ARGS@
 Restart=on-failure
 RestartSec=5
 

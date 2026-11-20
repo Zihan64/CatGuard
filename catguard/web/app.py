@@ -2,7 +2,8 @@
 
 ``create_app``        Node A dashboard: live state of both nodes, camera stream, IR control,
                       Telegram test alert.
-``create_stream_app`` Node B: just its camera stream, embedded by Node A's dashboard.
+``create_stream_app`` Node B: its camera stream, embedded by Node A's dashboard, plus the aim and
+                      tracking-mode endpoints that dashboard calls when Node B is on its pan-tilt.
 """
 import logging
 
@@ -27,6 +28,29 @@ def _aim(vision):
     if not vision.request_aim(action, d_pan, d_tilt):
         return jsonify({"ok": False, "error": "tracking is off on this node"}), 400
     return jsonify({"ok": True})
+
+
+def _mode(vision, on_event=None):
+    """POST {"move": true|false} switches tracking on / dry run; {"target": "cat"|"person"}."""
+    tracker = getattr(vision, "tracker", None)
+    if tracker is None:
+        return jsonify({"ok": False, "error": "tracking is off on this node"}), 400
+    body = request.get_json(force=True, silent=True) or {}
+    if "move" in body:
+        tracker.move = bool(body["move"])
+        if on_event:
+            on_event("Tracking on" if tracker.move else "Tracking: dry run")
+    if body.get("target") in ("cat", "person"):
+        vision.track_label = body["target"]
+        if on_event:
+            on_event(f"Following: {vision.track_label}")
+    return jsonify({"ok": True, "move": tracker.move, "target": vision.track_label})
+
+
+def _cors(result):
+    resp, code = result if isinstance(result, tuple) else (result, 200)
+    resp.headers["Access-Control-Allow-Origin"] = "*"
+    return resp, code
 
 
 def _mjpeg(vision):
@@ -86,18 +110,7 @@ def create_app(state, vision, node_id: str, ir=None, telegram=None, cat_name: st
 
     @app.post("/api/mode")
     def api_mode():
-        """{"move": true|false} switches tracking on / dry run; {"target": "cat"|"person"}."""
-        tracker = getattr(vision, "tracker", None)
-        if tracker is None:
-            return jsonify({"ok": False, "error": "tracking is off on this node"}), 400
-        body = request.get_json(silent=True) or {}
-        if "move" in body:
-            tracker.move = bool(body["move"])
-            state.add_event(node_id, "Tracking on" if tracker.move else "Tracking: dry run")
-        if body.get("target") in ("cat", "person"):
-            vision.track_label = body["target"]
-            state.add_event(node_id, f"Following: {vision.track_label}")
-        return jsonify({"ok": True, "move": tracker.move, "target": vision.track_label})
+        return _mode(vision, lambda text: state.add_event(node_id, text))
 
     @app.get("/api/history")
     def api_history():
@@ -124,12 +137,14 @@ def create_stream_app(vision):
         resp.headers["Access-Control-Allow-Origin"] = "*"
         return resp
 
+    # Both are called cross-origin from Node A's dashboard with a text/plain body (no preflight).
     @app.post("/api/aim")
-    def api_aim():   # called cross-origin from Node A's dashboard (text/plain body: no preflight)
-        result = _aim(vision)
-        resp, code = result if isinstance(result, tuple) else (result, 200)
-        resp.headers["Access-Control-Allow-Origin"] = "*"
-        return resp, code
+    def api_aim():
+        return _cors(_aim(vision))
+
+    @app.post("/api/mode")
+    def api_mode():
+        return _cors(_mode(vision))
 
     @app.get("/health")
     def health():

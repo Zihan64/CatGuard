@@ -1,14 +1,17 @@
+# Template: scripts/install_service.sh fills in @USER@, @REPO@ and @ARGS@.
 [Unit]
 Description=CatGuard Node B (satellite)
 After=network-online.target
 Wants=network-online.target
 
 [Service]
-User=pi
-WorkingDirectory=/home/pi/CatGuard
-ExecStart=/home/pi/CatGuard/.venv/bin/python -m nodes.node_b
+User=@USER@
+WorkingDirectory=@REPO@
+ExecStart=@REPO@/.venv/bin/python -m nodes.node_b @ARGS@
 Restart=on-failure
 RestartSec=5
+# SIGTERM parks the pan-tilt at home before exit; give it time
+TimeoutStopSec=10
 
 [Install]
 WantedBy=multi-user.target

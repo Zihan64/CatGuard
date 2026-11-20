@@ -3,10 +3,13 @@
 Flags:
     --mock          no hardware: synthetic camera, mock detector, mock sensors, no GPIO
     --video PATH    real detector on a recorded clip instead of the live camera
+    --mount M       fixed | pan_tilt: overrides the config's ``mount`` (camera on or off the servos)
 """
 import argparse
+import atexit
 import logging
 import os
+import signal
 import threading
 import time
 
@@ -29,7 +32,23 @@ def parse_args(default_config: str) -> argparse.Namespace:
     p.add_argument("--config", default=default_config)
     p.add_argument("--mock", action="store_true", help="run without any hardware")
     p.add_argument("--video", help="use a recorded clip instead of the camera")
+    p.add_argument("--mount", choices=MOUNTS, help="camera on the pan-tilt or on a fixed mount (overrides config)")
     return p.parse_args()
+
+
+MOUNTS = ("fixed", "pan_tilt")
+
+
+def mount_of(cfg, args) -> str:
+    """Where the camera sits: ``--mount`` beats the config's ``mount``. Configs without one
+    (Node A's) fall back to ``tracking.enabled``, so they behave as before."""
+    mount = getattr(args, "mount", None) or get(cfg, "mount")
+    if mount is None:
+        return "pan_tilt" if get(cfg, "tracking.enabled", False) else "fixed"
+    if mount not in MOUNTS:
+        log.warning("mount: %r is not one of %s; using fixed", mount, MOUNTS)
+        return "fixed"
+    return mount
 
 
 def get(cfg, path: str, default=None):
@@ -98,8 +117,11 @@ def build_breathing(cfg) -> BreathingEstimator | None:
 
 
 def build_tracker(cfg, args) -> Tracker | None:
-    """Servos + tracking policy. Node A: ``pan_tilt`` (two axes); Node B: ``tilt`` (one axis)."""
-    if not get(cfg, "tracking.enabled", False):
+    """Servos + tracking policy, or None when the camera is on a fixed mount.
+
+    Axes come from ``pan_tilt`` (two servos: GPIO pins, or PCA9685 channels) or ``tilt`` (one)."""
+    if mount_of(cfg, args) == "fixed":
+        log.info("Camera on a fixed mount: servos not used")
         return None
     driver = get(cfg, "tracking.driver", "gpio")
     if get(cfg, "pan_tilt") is not None:
@@ -122,7 +144,7 @@ def build_tracker(cfg, args) -> Tracker | None:
                       max_pulse_ms=get(cfg, "tracking.max_pulse_ms", 2.5), mock=args.mock,
                       driver=driver, i2c_addr=int(str(get(cfg, "pan_tilt.i2c_addr", "0x40")), 0))
     except Exception as exc:
-        log.warning("Servos unavailable, tracking off: %s", exc)
+        log.warning("Servos unavailable, running as a fixed camera: %s", exc)
         return None
     if driver == "pca9685" and not args.mock:
         # Freenove car: the same PCA9685 drives the wheels (channels 0-7). Make sure they are off.
@@ -149,6 +171,25 @@ def build_vision(cfg, args, ir, on_summary) -> VisionLoop:
                       on_summary=on_summary, breathing=build_breathing(cfg),
                       tracker=build_tracker(cfg, args), track_label=get(cfg, "tracking.target", "cat"),
                       settle_s=get(cfg, "tracking.pause_after_move_s", 0.6))
+
+
+def park_on_exit(vision) -> None:
+    """On Ctrl-C or ``systemctl stop``: stop tracking, put the camera back at home_deg and
+    release the servos, so a detachable pan-tilt can be unplugged and lifted off."""
+    def park():
+        vision.stop()
+        if vision.tracker is not None:
+            try:
+                vision.tracker.aimer.park()
+                log.info("Pan-tilt parked at home and released")
+            except Exception as exc:
+                log.warning("Could not park the pan-tilt: %s", exc)
+
+    def on_term(signum, frame):
+        raise SystemExit(0)     # unwinds app.run() so the atexit hook runs
+
+    signal.signal(signal.SIGTERM, on_term)
+    atexit.register(park)
 
 
 def every(seconds: float, fn, name: str) -> threading.Thread:
