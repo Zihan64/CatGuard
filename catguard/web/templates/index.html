@@ -216,6 +216,8 @@ function nodeRows(n) {
     const mode = a.mode === 'track' ? `<span class="ok">tracking ${esc(a.target)}</span>` : `<span class="warn">dry run</span>`;
     const last = a.last_step ? ` · last step ${a.last_step.d_pan >= 0 ? '+' : ''}${a.last_step.d_pan}° / ${a.last_step.d_tilt >= 0 ? '+' : ''}${a.last_step.d_tilt}°` : '';
     rows.push(['Camera', `${ang} · ${mode}${a.moving ? ' · moving' : ''} · ${a.moves} moves${last}`]);
+  } else if (v.servo_error) {
+    rows.push(['Camera', `<span class="bad">pan-tilt not responding</span> <span class="muted">· running fixed. Check the servo wiring and power, then restart the node</span>`]);
   } else if (v.mount === 'fixed') {
     rows.push(['Camera', '<span class="muted">fixed mount</span>']);
   }

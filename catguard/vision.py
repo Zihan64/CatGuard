@@ -45,6 +45,7 @@ class VisionLoop(threading.Thread):
         self._jpeg = None
         self._cond = threading.Condition()
         self._running = True
+        self.servo_error: str | None = None   # set when the config wants the pan-tilt but it failed
 
     # -- public --------------------------------------------------------------
     def latest_jpeg(self, timeout: float = 2.0) -> bytes | None:
@@ -158,6 +159,7 @@ class VisionLoop(threading.Thread):
                     "ir_mode": self.ir.mode if self.ir else None,
                     "aim": self._aim_summary(),
                     "mount": "fixed" if self.tracker is None else "pan_tilt",
+                    "servo_error": self.servo_error,
                 }
                 detect_ms.clear()
                 if self.on_summary:

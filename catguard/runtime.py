@@ -196,13 +196,17 @@ def build_tracker(cfg, args) -> Tracker | None:
 
 
 def build_vision(cfg, args, ir, on_summary) -> VisionLoop:
-    return VisionLoop(camera=build_camera(cfg, args), detector=build_detector(cfg, args),
-                      activity=ActivityMeter(window_s=get(cfg, "activity.window_s", 8),
-                                             rest_threshold=get(cfg, "activity.rest_threshold", 3.0)),
-                      ir=ir, detect_every=get(cfg, "camera.detect_every_n_frames", 3),
-                      on_summary=on_summary, breathing=build_breathing(cfg),
-                      tracker=build_tracker(cfg, args), track_label=get(cfg, "tracking.target", "cat"),
-                      settle_s=get(cfg, "tracking.pause_after_move_s", 0.6))
+    tracker = build_tracker(cfg, args)
+    vision = VisionLoop(camera=build_camera(cfg, args), detector=build_detector(cfg, args),
+                        activity=ActivityMeter(window_s=get(cfg, "activity.window_s", 8),
+                                               rest_threshold=get(cfg, "activity.rest_threshold", 3.0)),
+                        ir=ir, detect_every=get(cfg, "camera.detect_every_n_frames", 3),
+                        on_summary=on_summary, breathing=build_breathing(cfg),
+                        tracker=tracker, track_label=get(cfg, "tracking.target", "cat"),
+                        settle_s=get(cfg, "tracking.pause_after_move_s", 0.6))
+    if tracker is None and mount_of(cfg, args) == "pan_tilt":
+        vision.servo_error = "pan-tilt did not start; running as a fixed camera (see the node's log)"
+    return vision
 
 
 def park_on_exit(vision) -> None:
