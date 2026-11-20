@@ -1,5 +1,5 @@
 #!/bin/bash
-# Start Node A if it is not running, wait for the dashboard, then open it full screen.
+# Start Node A if it is not running, wait for the dashboard, then open it full screen (Firefox kiosk).
 # Used by the "CatGuard" desktop shortcut (scripts/install_desktop_shortcut.sh).
 #   scripts/start_dashboard.sh                          # config/node_a_car.yaml (the car demo)
 #   scripts/start_dashboard.sh config/node_a.yaml       # the home Node A
@@ -45,14 +45,19 @@ fi
 up || show_error "Node A did not start. Last lines of $LOG:"
 echo "dashboard is up"
 
+# Firefox first: the Pi's Chromium 149 opens a window but never loads any http page (white
+# screen, even for a bare test page), while Firefox shows the dashboard fine.
+if command -v firefox >/dev/null; then
+  echo "opening firefox"
+  exec firefox --kiosk "$URL"                                 # Alt+F4 closes it
+fi
 for b in chromium chromium-browser; do
   if command -v "$b" >/dev/null; then
     echo "opening $b"
-    # Raspberry Pi OS adds --js-flags=--no-decommit-pooled-pages (a 16K-page workaround) that
-    # newer Chromium builds reject, which leaves every page white. An empty --js-flags given
-    # last overrides it.
+    # Raspberry Pi OS adds --js-flags=--no-decommit-pooled-pages, which this Chromium rejects;
+    # an empty --js-flags given last overrides it.
     exec "$b" --js-flags= --start-fullscreen --app="$URL"     # F11 leaves full screen
   fi
 done
-echo "no chromium found, using xdg-open"
+echo "no firefox or chromium found, using xdg-open"
 exec xdg-open "$URL"
