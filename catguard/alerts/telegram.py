@@ -8,6 +8,7 @@ import logging
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 
 log = logging.getLogger("catguard.telegram")
 
@@ -34,6 +35,34 @@ class Telegram:
             return False
         log.info("Telegram sent: %s", ok)
         return ok
+
+    def send_photo(self, jpeg: bytes, caption: str = "", timeout: float = 20) -> bool:
+        if not self.enabled:
+            return False
+        boundary = uuid.uuid4().hex
+        parts = [f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
+                 for k, v in (("chat_id", self.chat_id), ("caption", caption))]
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="photo"; filename="cam.jpg"\r\n'
+                     "Content-Type: image/jpeg\r\n\r\n".encode() + jpeg + f"\r\n--{boundary}--\r\n".encode())
+        req = urllib.request.Request(f"https://api.telegram.org/bot{self.bot_token}/sendPhoto", data=b"".join(parts),
+                                     headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return json.load(resp).get("ok", False)
+        except (urllib.error.URLError, TimeoutError, ValueError) as exc:
+            log.warning("Telegram photo failed: %s", exc)
+            return False
+
+    def call(self, method: str, params: dict, timeout: float = 10):
+        """Any Bot API method; returns its ``result``. Raises on network or API errors."""
+        url = f"https://api.telegram.org/bot{self.bot_token}/{method}"
+        data = urllib.parse.urlencode({k: json.dumps(v) if isinstance(v, (list, dict)) else v
+                                       for k, v in params.items()}).encode()
+        with urllib.request.urlopen(url, data=data, timeout=timeout) as resp:
+            body = json.load(resp)
+        if not body.get("ok"):
+            raise RuntimeError(body.get("description", "Telegram error"))
+        return body["result"]
 
     @staticmethod
     def format_alert(cat: str, anomaly: dict) -> str:

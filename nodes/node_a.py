@@ -12,6 +12,7 @@ import logging
 import threading
 
 from catguard import runtime
+from catguard.alerts.commands import CommandListener, grab_jpeg
 from catguard.alerts.monitor import AlertMonitor
 from catguard.alerts.telegram import Telegram
 from catguard.common.mqtt import Bus
@@ -79,6 +80,12 @@ def main() -> None:
     if get(cfg, "alerts.report_on_start", True):
         threading.Thread(target=monitor.send_report, args=("Started",), daemon=True).start()
     runtime.every(get(cfg, "alerts.check_every_s", 15), monitor.check, "alerts")
+    if telegram.enabled and get(cfg, "alerts.commands", True):   # answer /status and /photo from the owner
+        peer = get(cfg, "web.peer_stream_url", "")
+        cameras = {"Node A": lambda: vision.latest_jpeg(2.0)}
+        if peer:
+            cameras["Node B"] = lambda: grab_jpeg(peer)
+        CommandListener(telegram, monitor, cameras).start()
 
     app = create_app(state, vision, node_id, ir=ir, telegram=telegram,
                      cat_name=get(cfg, "node.cat_name", ""),

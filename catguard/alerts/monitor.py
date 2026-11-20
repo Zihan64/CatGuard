@@ -109,6 +109,10 @@ class AlertMonitor:
                 seen = "camera not detected"
             elif v.get("cat_present"):
                 seen = f"cat {v.get('activity', 'in view')}"
+                if v.get("activity") == "resting" and v.get("resting_for_s"):
+                    seen += f" for {_ago(v['resting_for_s'])}"
+                if v.get("breathing_bpm"):
+                    seen += f", breathing {v['breathing_bpm']:g}/min"
             else:
                 seen = "no cat in view"
             extra = [f"{e['temp_c']} °C room" if "temp_c" in e else "",

@@ -169,6 +169,8 @@ In progress:
   and 21:00 and on start-up, so a quiet Telegram means CatGuard is down, not that all is well.
   Thresholds and times are under `alerts:` in the Node A config. Alerts from the per-cat
   baseline wait for the anomaly score.
+- Ask the bot: send `/status` (or 状态) for the current report, `/photo` (or 照片) for a still from
+  each camera. Only the configured chat id gets answers; turn it off with `alerts.commands: false`.
 - Per-cat baseline, anomaly score and context check (`analysis/baseline.py`, `anomaly.py`,
   `context_check.py` are interfaces only).
 - 24/7 recording at home on both nodes; enclosures.
