@@ -81,6 +81,13 @@ buzzer:
 alerts:
   telegram_bot_token: ""   # from @BotFather
   telegram_chat_id: ""     # from https://api.telegram.org/bot<TOKEN>/getUpdates
+  report_times: ["09:00", "21:00"]   # status report to Telegram, so you know it still works; [] = off
+  report_on_start: true   # a report each time Node A starts
+  offline_after_s: 120    # alert when a node stops reporting this long
+  pi_temp_c: 80           # alert when a Pi's CPU reaches this (or throttles)
+  high_resting_bpm: 40    # alert when resting breathing stays above this...
+  high_bpm_for_s: 300     # ...for this long (fixed threshold until the baseline exists)
+  cat_unseen_h: 0  # alert when no camera has seen the cat this long; 0 = off  (off for the car demo)
 
 web:
   host: 0.0.0.0

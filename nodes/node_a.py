@@ -1,7 +1,7 @@
 """Node A: hub at the main bed.
 
 Runs its own vision loop and sensors, collects Node B's messages over MQTT, and serves the
-dashboard. Later milestones add sleep bouts, the per-cat baseline, the anomaly score and
+dashboard. Telegram alerts and scheduled reports come from ``alerts/monitor.py``. Later milestones add sleep bouts, the per-cat baseline, the anomaly score and
 the context check on top of the state collected here.
 
     python -m nodes.node_a                      # on the Pi
@@ -9,8 +9,10 @@ the context check on top of the state collected here.
     python -m nodes.node_a --video cat.mp4      # real detector on a recorded clip
 """
 import logging
+import threading
 
 from catguard import runtime
+from catguard.alerts.monitor import AlertMonitor
 from catguard.alerts.telegram import Telegram
 from catguard.common.mqtt import Bus
 from catguard.common.state import NodeState
@@ -44,7 +46,7 @@ def main() -> None:
     def on_vision(summary: dict) -> None:
         state.update(node_id, "vision", summary)
         if hat_ui:
-            hat_ui.show("cat" if summary["cat_present"] else "normal")
+            hat_ui.show("cat" if summary.get("cat_present") else "normal")
 
     vision = runtime.build_vision(cfg, args, ir, on_vision)
     vision.start()
@@ -67,6 +69,16 @@ def main() -> None:
 
     telegram = Telegram(get(cfg, "alerts.telegram_bot_token", ""), get(cfg, "alerts.telegram_chat_id", ""))
     state.add_event(node_id, "Node A started")
+    monitor = AlertMonitor(telegram, state, node_id, cat_name=get(cfg, "node.cat_name", ""), recorder=recorder,
+                           report_times=get(cfg, "alerts.report_times", ["09:00", "21:00"]),
+                           offline_after_s=get(cfg, "alerts.offline_after_s", 120),
+                           pi_temp_c=get(cfg, "alerts.pi_temp_c", 80),
+                           high_resting_bpm=get(cfg, "alerts.high_resting_bpm", 40),
+                           high_bpm_for_s=get(cfg, "alerts.high_bpm_for_s", 300),
+                           cat_unseen_h=get(cfg, "alerts.cat_unseen_h", 12))
+    if get(cfg, "alerts.report_on_start", True):
+        threading.Thread(target=monitor.send_report, args=("Started",), daemon=True).start()
+    runtime.every(get(cfg, "alerts.check_every_s", 15), monitor.check, "alerts")
 
     app = create_app(state, vision, node_id, ir=ir, telegram=telegram,
                      cat_name=get(cfg, "node.cat_name", ""),

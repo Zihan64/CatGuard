@@ -153,7 +153,7 @@ Each step has a script in `scripts/`; pass it before moving to the next.
 - Breathing rate from video while the cat rests.
 - Node B → Node A over MQTT (vision, environment, Pi health), with auto-reconnect.
 - Flask dashboard: both live streams, per-node readings, camera aim and tracking controls, IR control,
-  event log, Telegram test alert. A node that is not running shows as offline.
+  event log (including every Telegram send and failure), Telegram test alert. A node that is not running shows as offline.
 - Pan-tilt tracking: the camera re-centres on the cat and holds still while it rests. Verified on
   Node A (car, PCA9685); Node B's GPIO pan-tilt uses the same code and is detachable.
 - History in SQLite on Node A (both nodes, every 10 s), sleep bouts, and a 6 h / 24 h / 7 day
@@ -163,7 +163,12 @@ Each step has a script in `scripts/`; pass it before moving to the next.
 
 In progress:
 
-- Telegram alerts: sending works (dashboard test alert); automatic alerts wait for the anomaly score.
+- Telegram: automatic alerts for a node going offline, a camera not detected, an overheating
+  or throttled Pi, high resting breathing (fixed threshold, 40/min for 5 min) and the cat unseen
+  for 12 h; each is sent once when it starts and once when it clears. Status reports at 09:00
+  and 21:00 and on start-up, so a quiet Telegram means CatGuard is down, not that all is well.
+  Thresholds and times are under `alerts:` in the Node A config. Alerts from the per-cat
+  baseline wait for the anomaly score.
 - Per-cat baseline, anomaly score and context check (`analysis/baseline.py`, `anomaly.py`,
   `context_check.py` are interfaces only).
 - 24/7 recording at home on both nodes; enclosures.
@@ -180,6 +185,7 @@ classifier (`training/` scripts are stubs).
 - [x] Breathing rate from video
 - [x] Servo tracking (verified on the car); sleep bouts; SQLite history and trend view
 - [ ] Node B on its pan-tilt at home; both nodes recording 24/7
+- [x] Telegram alerts for node, camera and Pi faults, fixed breathing threshold; scheduled reports
 - [ ] Telegram alerts from the anomaly score
 - [ ] Per-cat baseline, anomaly score, context check
 - [ ] Clip labelling and trained rest classifier
