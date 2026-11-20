@@ -78,6 +78,8 @@ class Camera:
     def stop(self) -> None:
         if self._cam:
             self._cam.stop()
+            self._cam.close()   # frees the camera so a later start() can open it again
+            self._cam = None
         if self._cap:
             self._cap.release()
 

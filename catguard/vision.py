@@ -23,6 +23,7 @@ GREEN, ORANGE, WHITE = (60, 200, 60), (0, 160, 255), (240, 240, 240)
 
 
 PRESENCE_HOLD_S = 2.0
+CAMERA_RETRY_S = 10
 
 
 class VisionLoop(threading.Thread):
@@ -63,8 +64,34 @@ class VisionLoop(threading.Thread):
         self._running = False
 
     # -- loop ----------------------------------------------------------------
+    def _start_camera(self) -> bool:
+        """Start the camera, retrying every CAMERA_RETRY_S. While it fails, the summary carries
+        ``camera_error`` so the dashboard can say so instead of waiting on a blank stream."""
+        logged = None
+        while self._running:
+            try:
+                self.camera.start()
+                if logged:
+                    log.info("Camera started after earlier failure")
+                return True
+            except Exception as exc:
+                msg = str(exc) or type(exc).__name__
+                if msg != logged:
+                    log.error("Camera not available: %s (retrying every %d s)", msg, CAMERA_RETRY_S)
+                    logged = msg
+                try:
+                    self.camera.stop()   # release a half-opened camera before the next try
+                except Exception:
+                    pass
+                self.summary = {"camera_error": msg}
+                if self.on_summary:
+                    self.on_summary(self.summary)
+                time.sleep(CAMERA_RETRY_S)
+        return False
+
     def run(self) -> None:
-        self.camera.start()
+        if not self._start_camera():
+            return
         det = None
         last_cat_ts, last_cat_score = 0.0, 0.0  # debounced: one missed detection is not "cat left"
         frames, last_report, fps = 0, time.time(), 0.0

@@ -30,7 +30,10 @@
   .cam { width: 100%; aspect-ratio: 16/9; object-fit: cover; border-radius: 10px; background: #0a1a33; display: block; }
   .camwrap { position: relative; }
   .camoff { position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
-            color: var(--muted); border-radius: 10px; background: #0a1a33; }
+            color: var(--muted); border-radius: 10px; background: #0a1a33;
+            flex-direction: column; gap: 6px; text-align: center; padding: 16px; }
+  .camoff b { color: var(--bad); font-size: 18px; }
+  .camoff small { max-width: 90%; overflow-wrap: anywhere; }
   dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 10px 0 0; }
   dt { color: var(--muted); } dd { margin: 0; font-variant-numeric: tabular-nums; }
   .big { font-size: 20px; font-weight: 700; }
@@ -81,6 +84,7 @@
     <h2><span class="dot" id="dot-node_a"></span> Node A · main bed</h2>
     <div class="camwrap">
       <img class="cam" src="/stream.mjpg" alt="Node A live camera">
+      <div class="camoff" id="camoff-a"></div>
     </div>
     <div class="aim" id="aim-node_a">
       <span class="muted">Point camera</span>
@@ -102,9 +106,9 @@
     <div class="camwrap">
       {% if peer_stream_url %}
       <img class="cam" id="cam-b" src="{{ peer_stream_url }}" alt="Node B live camera"
-           onerror="document.getElementById('camoff-b').style.display='flex'">
+           onerror="document.getElementById('camoff-b').dataset.streamDown='1'">
       {% endif %}
-      <div class="camoff" id="camoff-b" {% if not peer_stream_url %}style="display:flex"{% endif %}>Node B stream unavailable</div>
+      <div class="camoff" id="camoff-b" {% if not peer_stream_url %}data-stream-down="1"{% endif %}></div>
     </div>
     <div class="aim" id="aim-node_b">
       <span class="muted">Point camera</span>
@@ -190,6 +194,9 @@ function nodeRows(n) {
   const v = n.vision || {}, e = n.environment || {}, st = n.status || {};
   const rows = [];
   if (!n.online) rows.push(['Status', `<span class="bad">offline</span> (last seen ${fmt(n.age_s)} s ago)`]);
+  if (v.camera_error) {
+    rows.push(['Camera', '<span class="bad">not detected</span>']);
+  } else {
   if (v.cat_present) {
     const cls = v.activity === 'resting' ? 'ok' : 'warn';
     const dur = v.activity === 'resting' ? ` for ${hms(v.resting_for_s)}` : '';
@@ -212,6 +219,7 @@ function nodeRows(n) {
   } else if (v.mount === 'fixed') {
     rows.push(['Camera', '<span class="muted">fixed mount</span>']);
   }
+  }
   if (e.temp_c !== undefined) rows.push(['Room', `${e.temp_c} °C · ${fmt(e.rh, '% RH')}`]);
   if (e.pressure_hpa !== undefined) rows.push(['Pressure', `${e.pressure_hpa} hPa`]);
   if (e.lux !== undefined) rows.push(['Light sensor', `${e.lux}`]);
@@ -224,11 +232,28 @@ function nodeRows(n) {
   return rows.map(([k, val]) => `<dt>${k}</dt><dd>${val}</dd>`).join('');
 }
 
+// Over the camera image: "Camera not detected" when the node reports a camera error,
+// "stream unavailable" when Node B's stream itself cannot be reached.
+function showCamOff(id, n) {
+  const box = $(id === 'node_a' ? 'camoff-a' : 'camoff-b');
+  const err = n && n.online && n.vision && n.vision.camera_error;
+  if (err) {
+    box.innerHTML = `<b>Camera not detected</b><span>Check the ribbon cable, then power-cycle the Pi</span><small>${esc(err)}</small>`;
+    box.style.display = 'flex';
+  } else if (box.dataset.streamDown) {
+    box.textContent = 'Node B stream unavailable';
+    box.style.display = 'flex';
+  } else {
+    box.style.display = 'none';
+  }
+}
+
 function render(s) {
   for (const id of ['node_a', 'node_b']) {
     const n = s.nodes[id];
     $(`dot-${id}`).classList.toggle('on', !!(n && n.online));
     $(`info-${id}`).innerHTML = n ? nodeRows(n) : '<dt>Status</dt><dd class="muted">waiting for first message</dd>';
+    showCamOff(id, n);
     const aim = n && n.online && n.vision && n.vision.aim;
     $(`aim-${id}`).style.display = aim ? 'flex' : 'none';
     $(`mode-${id}`).style.display = aim ? 'flex' : 'none';
