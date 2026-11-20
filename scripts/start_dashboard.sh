@@ -48,7 +48,10 @@ echo "dashboard is up"
 for b in chromium chromium-browser; do
   if command -v "$b" >/dev/null; then
     echo "opening $b"
-    exec "$b" --start-fullscreen --app="$URL"     # F11 leaves full screen
+    # Raspberry Pi OS adds --js-flags=--no-decommit-pooled-pages (a 16K-page workaround) that
+    # newer Chromium builds reject, which leaves every page white. An empty --js-flags given
+    # last overrides it.
+    exec "$b" --js-flags= --start-fullscreen --app="$URL"     # F11 leaves full screen
   fi
 done
 echo "no chromium found, using xdg-open"
