@@ -234,12 +234,27 @@ function nodeRows(n) {
 
 // Over the camera image: "Camera not detected" when the node reports a camera error,
 // "stream unavailable" when Node B's stream itself cannot be reached.
+// Node B's <img> gives up for good after one failed load (Node B was off). Once Node B reports
+// again, reload the stream every 10 s until it comes back; onerror sets the flag again if not.
+const PEER = {{ peer_stream_url|tojson }};
+let peerRetryAt = 0;
+function retryPeerStream(n) {
+  const img = $('cam-b');
+  if (!img || !(n && n.online) || Date.now() < peerRetryAt) return false;
+  peerRetryAt = Date.now() + 10000;
+  delete $('camoff-b').dataset.streamDown;
+  img.src = PEER + (PEER.includes('?') ? '&' : '?') + 't=' + Date.now();
+  return true;
+}
+
 function showCamOff(id, n) {
   const box = $(id === 'node_a' ? 'camoff-a' : 'camoff-b');
   const err = n && n.online && n.vision && n.vision.camera_error;
   if (err) {
     box.innerHTML = `<b>Camera not detected</b><span>Check the ribbon cable, then power-cycle the Pi</span><small>${esc(err)}</small>`;
     box.style.display = 'flex';
+  } else if (box.dataset.streamDown && retryPeerStream(n)) {
+    box.style.display = 'none';
   } else if (box.dataset.streamDown) {
     box.textContent = 'Node B stream unavailable';
     box.style.display = 'flex';
@@ -283,6 +298,7 @@ function render(s) {
     : '<li class="muted">No events yet</li>';
   $('test-alert').disabled = !s.telegram_enabled;
   if (!s.telegram_enabled) $('alert-msg').textContent = 'Add a bot token in config to enable';
+  else if ($('alert-msg').textContent.startsWith('Add a bot token')) $('alert-msg').textContent = '';
   const a = s.nodes.node_a;
   if (a && a.vision && a.vision.ir_mode) irMode = a.vision.ir_mode;
   document.querySelectorAll('#ir-modes button').forEach(b => b.classList.toggle('active', b.dataset.mode === irMode));
@@ -303,7 +319,6 @@ document.querySelectorAll('#ir-modes button').forEach(b => b.onclick = async () 
   await post('/api/ir', {mode: irMode, duty: $('duty').value / 100});
   poll();
 });
-const PEER = {{ peer_stream_url|tojson }};
 for (const id of ['node_a', 'node_b']) {
   const base = id === 'node_a' ? '' : (PEER ? new URL(PEER).origin : null);
   // text/plain keeps the cross-origin calls to Node B simple requests (no preflight)
