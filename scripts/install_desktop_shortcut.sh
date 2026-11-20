@@ -29,7 +29,7 @@ EOF
   done
 }
 
-write "CatGuard" "catguard.desktop" "$REPO/scripts/start_dashboard.sh $CONFIG" "camera-web" \
+write "CatGuard" "catguard.desktop" "/bin/bash \"$REPO/scripts/start_dashboard.sh\" $CONFIG" "camera-web" \
       "Start Node A and open the dashboard"
 write "CatGuard Stop" "catguard-stop.desktop" "pkill -f nodes.node_a" "process-stop" \
       "Stop Node A"
@@ -37,3 +37,4 @@ write "CatGuard Stop" "catguard-stop.desktop" "pkill -f nodes.node_a" "process-s
 echo "Added 'CatGuard' and 'CatGuard Stop' to $DESK and the menu (config: $CONFIG)."
 echo "First double-click: if asked, choose Execute. To stop being asked: File Manager >"
 echo "Edit > Preferences > General > tick \"Don't ask options on launch executable file\"."
+echo "Also in the main menu under Accessories. Each click is logged to ~/catguard_shortcut.log."

@@ -3,29 +3,53 @@
 # Used by the "CatGuard" desktop shortcut (scripts/install_desktop_shortcut.sh).
 #   scripts/start_dashboard.sh                          # config/node_a_car.yaml (the car demo)
 #   scripts/start_dashboard.sh config/node_a.yaml       # the home Node A
-cd "$(dirname "$0")/.." || exit 1
+# Every click is logged to ~/catguard_shortcut.log; Node A's own output goes to ~/catguard_node_a.log.
+REPO="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+cd "$REPO" || exit 1
 CONFIG="${1:-config/node_a_car.yaml}"
 URL="http://localhost:8080"
 LOG="$HOME/catguard_node_a.log"
+exec >>"$HOME/catguard_shortcut.log" 2>&1
+echo "=== $(date '+%F %T') start_dashboard $CONFIG (DISPLAY=$DISPLAY WAYLAND_DISPLAY=$WAYLAND_DISPLAY)"
 
-if [ ! -f "$CONFIG" ] && [ -f "${CONFIG%.yaml}.example.yaml" ]; then
-  cp "${CONFIG%.yaml}.example.yaml" "$CONFIG"
+show_error() {   # a terminal with the message and Node A's log, so a failed click is never silent
+  local msg="$1"
+  echo "ERROR: $msg"
+  local cmd="echo '$msg'; echo; tail -n 30 '$LOG' 2>/dev/null; echo; read -rp 'Press Enter to close'"
+  for term in x-terminal-emulator lxterminal foot xterm; do
+    command -v "$term" >/dev/null && exec "$term" -e bash -c "$cmd"
+  done
+  exit 1
+}
+
+up() { curl -s -o /dev/null --max-time 2 "$URL/api/state"; }
+
+if [ ! -f "$CONFIG" ]; then
+  if [ -f "${CONFIG%.yaml}.example.yaml" ]; then
+    cp "${CONFIG%.yaml}.example.yaml" "$CONFIG"
+  else
+    show_error "Config $CONFIG not found in $REPO."
+  fi
 fi
 
-if ! curl -s -o /dev/null "$URL/api/state"; then
-  # shellcheck disable=SC1091
-  source .venv/bin/activate
-  nohup python -m nodes.node_a --config "$CONFIG" > "$LOG" 2>&1 &
-  for _ in $(seq 1 40); do
-    curl -s -o /dev/null "$URL/api/state" && break
+if ! up; then
+  [ -x .venv/bin/python ] || show_error "No virtual environment at $REPO/.venv"
+  echo "starting Node A"
+  nohup .venv/bin/python -m nodes.node_a --config "$CONFIG" > "$LOG" 2>&1 &
+  for _ in $(seq 1 60); do
+    up && break
+    kill -0 $! 2>/dev/null || break      # Node A already exited: no point waiting
     sleep 1
   done
 fi
+up || show_error "Node A did not start. Last lines of $LOG:"
+echo "dashboard is up"
 
-if ! curl -s -o /dev/null "$URL/api/state"; then
-  # Node A did not come up: show its log instead of an empty browser
-  exec x-terminal-emulator -e bash -c "echo 'Node A did not start. Last lines of $LOG:'; echo; tail -n 30 '$LOG'; echo; read -rp 'Press Enter to close'"
-fi
-
-BROWSER="$(command -v chromium || command -v chromium-browser)"
-exec "$BROWSER" --start-fullscreen --app="$URL"     # F11 leaves full screen
+for b in chromium chromium-browser; do
+  if command -v "$b" >/dev/null; then
+    echo "opening $b"
+    exec "$b" --start-fullscreen --app="$URL"     # F11 leaves full screen
+  fi
+done
+echo "no chromium found, using xdg-open"
+exec xdg-open "$URL"
