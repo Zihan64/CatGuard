@@ -45,18 +45,38 @@ fi
 up || show_error "Node A did not start. Last lines of $LOG:"
 echo "dashboard is up"
 
+# The dashboard's Quit button stops Node A; then close the browser window we opened (a page
+# cannot close a kiosk window itself). Watches the process, not HTTP, so a slow poll never closes it.
+open_and_watch() {
+  "$@" &
+  local browser=$!
+  sleep 5                                  # give Node A time to show up in the process list
+  while kill -0 "$browser" 2>/dev/null; do
+    if ! pgrep -f "python -m nodes.node_a" >/dev/null; then
+      echo "Node A stopped, closing the dashboard window"
+      sleep 3                              # let the page show "CatGuard stopped"
+      kill "$browser" 2>/dev/null
+      break
+    fi
+    sleep 2
+  done
+  wait "$browser" 2>/dev/null
+}
+
 # Firefox first: the Pi's Chromium 149 opens a window but never loads any http page (white
 # screen, even for a bare test page), while Firefox shows the dashboard fine.
 if command -v firefox >/dev/null; then
   echo "opening firefox"
-  exec firefox --kiosk "$URL"                                 # Alt+F4 closes it
+  open_and_watch firefox --kiosk "$URL"                       # Quit button, or Alt+F4
+  exit 0
 fi
 for b in chromium chromium-browser; do
   if command -v "$b" >/dev/null; then
     echo "opening $b"
     # Raspberry Pi OS adds --js-flags=--no-decommit-pooled-pages, which this Chromium rejects;
     # an empty --js-flags given last overrides it.
-    exec "$b" --js-flags= --start-fullscreen --app="$URL"     # F11 leaves full screen
+    open_and_watch "$b" --js-flags= --start-fullscreen --app="$URL"   # Quit button, or F11
+    exit 0
   fi
 done
 echo "no firefox or chromium found, using xdg-open"

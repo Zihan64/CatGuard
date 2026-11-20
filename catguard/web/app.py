@@ -1,11 +1,14 @@
 """Flask apps.
 
 ``create_app``        Node A dashboard: live state of both nodes, camera stream, IR control,
-                      Telegram test alert.
+                      Telegram test alert, and the Quit button (stops this process).
 ``create_stream_app`` Node B: its camera stream, embedded by Node A's dashboard, plus the aim and
                       tracking-mode endpoints that dashboard calls when Node B is on its pan-tilt.
 """
 import logging
+import os
+import signal
+import threading
 
 from flask import Flask, Response, jsonify, render_template, request
 
@@ -118,6 +121,14 @@ def create_app(state, vision, node_id: str, ir=None, telegram=None, cat_name: st
             return jsonify({"ok": False, "error": "recording is off (storage.enabled)"}), 400
         hours = min(max(request.args.get("hours", 24, type=float), 1), 24 * 14)
         return jsonify(recorder.history(hours))
+
+    @app.post("/api/quit")
+    def api_quit():
+        """Dashboard's Quit button: answer first, then stop this process the way the "CatGuard Stop" icon does (SIGTERM)."""
+        log.info("Quit requested from the dashboard")
+        state.add_event(node_id, "Quit from the dashboard")
+        threading.Timer(0.5, os.kill, args=(os.getpid(), signal.SIGTERM)).start()
+        return jsonify({"ok": True})
 
     @app.post("/api/ack")
     def api_ack():
