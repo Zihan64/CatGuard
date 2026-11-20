@@ -13,20 +13,18 @@ mkdir -p "$DESK" "$APPS"
 chmod +x "$REPO/scripts/start_dashboard.sh"
 
 write() {   # name, file, exec, icon, comment
+  local tmp
+  tmp="$(mktemp)"
+  printf '[Desktop Entry]\nType=Application\nName=%s\nComment=%s\nExec=%s\nIcon=%s\nTerminal=false\nCategories=Utility;\n' \
+    "$1" "$5" "$3" "$4" > "$tmp"
   for dir in "$DESK" "$APPS"; do
-    cat > "$dir/$2" <<EOF
-[Desktop Entry]
-Type=Application
-Name=$1
-Comment=$5
-Exec=$3
-Icon=$4
-Terminal=false
-Categories=Utility;
-EOF
-    chmod +x "$dir/$2"
+    rm -f "$dir/$2"
+    cp "$tmp" "$dir/$2"
+    chmod 755 "$dir/$2"
+    if [ ! -s "$dir/$2" ]; then echo "ERROR: could not write $dir/$2"; exit 1; fi
     gio set "$dir/$2" metadata::trusted true 2>/dev/null || true
   done
+  rm -f "$tmp"
 }
 
 write "CatGuard" "catguard.desktop" "/bin/bash \"$REPO/scripts/start_dashboard.sh\" $CONFIG" "camera-web" \
@@ -37,4 +35,5 @@ write "CatGuard Stop" "catguard-stop.desktop" "pkill -f nodes.node_a" "process-s
 echo "Added 'CatGuard' and 'CatGuard Stop' to $DESK and the menu (config: $CONFIG)."
 echo "First double-click: if asked, choose Execute. To stop being asked: File Manager >"
 echo "Edit > Preferences > General > tick \"Don't ask options on launch executable file\"."
+echo; cat "$DESK/catguard.desktop"; echo
 echo "Also in the main menu under Accessories. Each click is logged to ~/catguard_shortcut.log."
