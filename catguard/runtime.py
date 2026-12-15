@@ -19,6 +19,7 @@ from catguard.common import system
 from catguard.perception.activity import ActivityMeter
 from catguard.perception.breathing import BreathingEstimator
 from catguard.perception.cat_detector import CatDetector, MockDetector
+from catguard.perception.cat_identity import CatIdentifier
 from catguard.sensing.camera import Camera
 from catguard.sensing.env_sensors import EnvSensors
 from catguard.sensing.ir_light import IRLight
@@ -195,6 +196,15 @@ def build_tracker(cfg, args) -> Tracker | None:
                    move=get(cfg, "tracking.move", True))
 
 
+def build_identity(cfg):
+    """Coat-colour cat identity, when the config lists cat profiles under ``identity.cats``."""
+    cats = get(cfg, "identity.cats", None) or []
+    if not get(cfg, "identity.enabled", False) or not cats:
+        return None
+    return CatIdentifier(cats, white_balance=get(cfg, "identity.white_balance", False),
+                         max_distance=get(cfg, "identity.max_distance", 0.35))
+
+
 def build_vision(cfg, args, ir, on_summary) -> VisionLoop:
     tracker = build_tracker(cfg, args)
     vision = VisionLoop(camera=build_camera(cfg, args), detector=build_detector(cfg, args),
@@ -203,7 +213,8 @@ def build_vision(cfg, args, ir, on_summary) -> VisionLoop:
                         ir=ir, detect_every=get(cfg, "camera.detect_every_n_frames", 3),
                         on_summary=on_summary, breathing=build_breathing(cfg),
                         tracker=tracker, track_label=get(cfg, "tracking.target", "cat"),
-                        settle_s=get(cfg, "tracking.pause_after_move_s", 0.6))
+                        settle_s=get(cfg, "tracking.pause_after_move_s", 0.6),
+                        identity=build_identity(cfg))
     if tracker is None and mount_of(cfg, args) == "pan_tilt":
         vision.servo_error = "pan-tilt did not start; running as a fixed camera (see the node's log)"
     return vision

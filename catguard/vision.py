@@ -29,10 +29,11 @@ CAMERA_RETRY_S = 10
 class VisionLoop(threading.Thread):
     def __init__(self, camera, detector, activity, ir=None, detect_every: int = 3,
                  on_summary=None, jpeg_quality: int = 70, stream_width: int = 960, breathing=None,
-                 tracker=None, track_label: str = "cat", settle_s: float = 0.6):
+                 tracker=None, track_label: str = "cat", settle_s: float = 0.6, identity=None):
         super().__init__(daemon=True, name="vision")
         self.camera, self.detector, self.activity, self.ir = camera, detector, activity, ir
         self.breathing = breathing
+        self.identity = identity            # CatIdentifier, or None when only one cat lives here
         self.tracker, self.track_label, self.settle_s = tracker, track_label, settle_s
         self._frozen_until = 0.0
         self._aim_requests: list = []   # manual moves from the dashboard, run on this thread
@@ -100,6 +101,7 @@ class VisionLoop(threading.Thread):
         act = {"activity": "unknown", "motion": None, "resting_for_s": 0}
         breath: dict = {}
         force_detect = False
+        cat_name = None
         while self._running:
             try:
                 frame, meta = self.camera.read()
@@ -120,6 +122,11 @@ class VisionLoop(threading.Thread):
                 detect_ms.append(det.latency_ms)
                 if det.cat_present:
                     last_cat_ts, last_cat_score = time.time(), det.cat_score
+                    if self.identity is not None:
+                        cat_name = self.identity.update(frame, det.cat_box)
+                elif self.identity is not None and time.time() - last_cat_ts >= PRESENCE_HOLD_S:
+                    self.identity.reset()
+                    cat_name = None
             if det is None:   # camera moved before the first detection
                 continue
 
@@ -145,6 +152,8 @@ class VisionLoop(threading.Thread):
                 self.summary = {
                     "cat_present": now - last_cat_ts < PRESENCE_HOLD_S,
                     "cat_score": round(last_cat_score if now - last_cat_ts < PRESENCE_HOLD_S else 0.0, 2),
+                    "cat_name": cat_name if now - last_cat_ts < PRESENCE_HOLD_S else None,
+                    "coat": self.identity.last_features if self.identity else None,
                     "people": len(det.people),
                     "activity": act["activity"],
                     "motion": act["motion"],
@@ -168,7 +177,7 @@ class VisionLoop(threading.Thread):
                     except Exception as exc:
                         log.warning("on_summary failed: %s", exc)
 
-            self._publish_jpeg(self._annotate(frame, det, act, fps, breath))
+            self._publish_jpeg(self._annotate(frame, det, act, fps, breath, cat_name))
 
     def _camera_moved(self, now: float) -> None:
         self._frozen_until = now + self.settle_s
@@ -196,13 +205,13 @@ class VisionLoop(threading.Thread):
                 "target": self.track_label, "moving": time.time() < self._frozen_until,
                 "last_step": self.tracker.last_plan}
 
-    def _annotate(self, frame, det, act, fps, breath=None):
+    def _annotate(self, frame, det, act, fps, breath=None, cat_name=None):
         out = frame.copy()
         if det.cat_box:
             x, y, w, h = det.cat_box
             color = GREEN if act["activity"] == "resting" else ORANGE
             cv2.rectangle(out, (x, y), (x + w, y + h), color, 3)
-            label = f"cat {det.cat_score:.2f} | {act['activity']}"
+            label = f"{cat_name or 'cat'} {det.cat_score:.2f} | {act['activity']}"
             if act["activity"] == "resting":
                 label += f" {act['resting_for_s']}s"
                 if breath and breath.get("breathing_bpm"):
