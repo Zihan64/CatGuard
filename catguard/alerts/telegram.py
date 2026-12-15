@@ -36,9 +36,18 @@ class Telegram:
         log.info("Telegram sent: %s", ok)
         return ok
 
-    def send_photo(self, jpeg: bytes, caption: str = "", timeout: float = 20) -> bool:
+    def send_photo(self, jpeg: bytes, caption: str = "", timeout: float = 30, attempts: int = 2) -> bool:
+        """Upload one JPEG; retried because uploads sometimes time out on flaky (campus) networks."""
         if not self.enabled:
             return False
+        for attempt in range(1, attempts + 1):
+            if self._send_photo_once(jpeg, caption, timeout):
+                return True
+            if attempt < attempts:
+                log.info("Retrying Telegram photo (attempt %d of %d)", attempt + 1, attempts)
+        return False
+
+    def _send_photo_once(self, jpeg: bytes, caption: str, timeout: float) -> bool:
         boundary = uuid.uuid4().hex
         parts = [f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
                  for k, v in (("chat_id", self.chat_id), ("caption", caption))]
@@ -49,7 +58,7 @@ class Telegram:
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 return json.load(resp).get("ok", False)
-        except (urllib.error.URLError, TimeoutError, ValueError) as exc:
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
             log.warning("Telegram photo failed: %s", exc)
             return False
 

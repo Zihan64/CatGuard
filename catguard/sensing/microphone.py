@@ -10,6 +10,11 @@ context check later.
 The SunFounder USB mic only records at 44.1 or 48 kHz, so those are tried first.
 """
 import logging
+import os
+import re
+import select
+import shutil
+import subprocess
 import threading
 import time
 from collections import deque
@@ -19,13 +24,26 @@ import numpy as np
 log = logging.getLogger("catguard.mic")
 
 RATES = (48000, 44100, 32000, 16000)
+ARECORD_BUFFER_US = 2_000_000   # ALSA buffer for arecord: rides out 2 s of a busy Python process
+STALL_S = 5.0                   # no audio this long -> restart the capture
 
 
 class Microphone:
+    """Capture runs in an ``arecord`` subprocess when it is available (the default on the Pi).
+
+    Why not PortAudio: with a fixed 0.25 s block, PortAudio's ALSA backend keeps only two periods
+    of buffer, overflows many times a minute on the C-Media USB mic even on an idle Pi, and now and
+    then fails to recover: the callback stops for good (seen 42 times in one night, 2026-11-24).
+    arecord is a separate process with its own 2 s buffer, unaffected by the GIL, and the reader
+    thread below restarts it if audio stops for ``STALL_S`` (also after the mic is re-plugged).
+    PortAudio (sounddevice) is the fallback, with its own buffering left to it.
+    """
+
     def __init__(self, device=None, noise_event_db: float = 15.0, block_s: float = 0.25,
                  floor_window_s: float = 60.0, end_hold_s: float = 0.5, max_event_s: float = 60.0,
-                 warmup_s: float = 5.0):
+                 warmup_s: float = 5.0, backend: str = "auto"):
         self.device = device
+        self.backend = backend      # "auto" (arecord if installed), "arecord" or "portaudio"
         self.noise_event_db, self.block_s = noise_event_db, block_s
         self.end_hold_s, self.max_event_s, self.warmup_s = end_hold_s, max_event_s, warmup_s
         self._hist: deque = deque(maxlen=max(8, int(floor_window_s / block_s)))
@@ -33,13 +51,118 @@ class Microphone:
         self._events: deque = deque(maxlen=50)
         self._since_read: list[float] = []
         self._event = None          # {"start", "peak", "quiet_since", "floor"} while one is running
-        self._stream = None
+        self._stream = None         # PortAudio stream
+        self._proc = None           # arecord process
+        self._thread = None
+        self._running = False
+        self._acc = []              # PortAudio: samples gathered towards one block
+        self._acc_n = 0
         self._t0 = 0.0
         self.samplerate = None
         self.name = ""
+        self.restarts = 0
 
     # -- lifecycle -------------------------------------------------------------
     def start(self) -> None:
+        use_arecord = self.backend == "arecord" or (
+            self.backend == "auto" and shutil.which("arecord") and not isinstance(self.device, int))
+        if use_arecord:
+            found = self._alsa_device()
+            if found is None:
+                raise RuntimeError(f"no ALSA capture device found{f' matching {self.device!r}' if self.device else ''}")
+            self.name = found[1]
+            self.samplerate = RATES[0]          # plughw converts if the card runs at another rate
+            self._t0 = time.time()
+            self._running = True
+            self._thread = threading.Thread(target=self._arecord_loop, name="mic", daemon=True)
+            self._thread.start()
+            log.info("Microphone: %s (%s via arecord) at %d Hz, event at +%g dB over background",
+                     self.name, found[0], self.samplerate, self.noise_event_db)
+            return
+        self._start_portaudio()
+
+    def stop(self) -> None:
+        self._running = False
+        if self._proc:
+            self._kill_proc()
+        if self._thread:
+            self._thread.join(timeout=3)
+            self._thread = None
+        if self._stream:
+            self._stream.abort()            # stop() can hang when the ALSA stream is stuck
+            self._stream.close()
+            self._stream = None
+
+    # -- arecord backend ---------------------------------------------------------------
+    def _alsa_device(self) -> tuple[str, str] | None:
+        """(``plughw:card,dev``, name) of the first capture device whose `arecord -l` line
+        contains ``device`` (case-insensitive), or the first one when ``device`` is empty.
+        Looked up again on every restart, so a re-plugged mic on a new card number is found."""
+        try:
+            out = subprocess.run(["arecord", "-l"], capture_output=True, text=True, timeout=5).stdout
+        except Exception:
+            return None
+        for m in re.finditer(r"^card (\d+): [^\[]*\[([^\]]*)\], device (\d+):.*$", out, re.M):
+            if not self.device or str(self.device).lower() in m.group(0).lower():
+                return f"plughw:{m.group(1)},{m.group(3)}", m.group(2)
+        return None
+
+    def _arecord_loop(self) -> None:
+        nbytes = int(self.samplerate * self.block_s) * 2        # S16_LE mono
+        first = True
+        while self._running:
+            found = self._alsa_device()
+            if found is None:
+                log.warning("Microphone not found; retrying in %gs", STALL_S)
+                time.sleep(STALL_S)
+                continue
+            if not first:
+                self.restarts += 1
+                log.warning("Microphone capture restarted (%d so far) on %s", self.restarts, found[0])
+            first = False
+            self._proc = subprocess.Popen(
+                ["arecord", "-q", "-D", found[0], "-f", "S16_LE", "-r", str(self.samplerate), "-c", "1",
+                 "-t", "raw", "-B", str(ARECORD_BUFFER_US)],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL)
+            threading.Thread(target=self._log_stderr, args=(self._proc,), name="mic-err", daemon=True).start()
+            fd = self._proc.stdout.fileno()
+            buf = bytearray()
+            while self._running:
+                ready, _, _ = select.select([fd], [], [], STALL_S)
+                if not ready:
+                    log.warning("Microphone: no audio for %gs", STALL_S)
+                    break
+                chunk = os.read(fd, 65536)
+                if not chunk:
+                    log.warning("Microphone: arecord exited (code %s)", self._proc.poll())
+                    break
+                buf += chunk
+                while len(buf) >= nbytes:
+                    block = np.frombuffer(bytes(buf[:nbytes]), dtype=np.int16).astype(np.float64) / 32768.0
+                    del buf[:nbytes]
+                    self.feed(_rms_db(block), time.time())
+            self._kill_proc()
+            if self._running:
+                time.sleep(1)
+
+    def _kill_proc(self) -> None:
+        p, self._proc = self._proc, None
+        if p and p.poll() is None:
+            p.kill()
+            try:
+                p.wait(timeout=2)
+            except Exception:
+                pass
+
+    @staticmethod
+    def _log_stderr(proc) -> None:
+        for line in proc.stderr:
+            text = line.decode(errors="replace").strip()
+            if text:
+                log.warning("arecord: %s", text)       # e.g. "overrun!!! (at least 12 ms long)"
+
+    # -- PortAudio fallback ----------------------------------------------------------
+    def _start_portaudio(self) -> None:
         import sounddevice as sd    # apt: libportaudio2; pip: sounddevice
         dev = self._pick_device(sd)
         info = sd.query_devices(dev, "input")
@@ -54,17 +177,13 @@ class Microphone:
         if self.samplerate is None:
             raise RuntimeError(f"{self.name}: no supported sample rate among {RATES}")
         self._t0 = time.time()
+        # blocksize 0 + high latency: PortAudio picks its own period. A fixed 0.25 s block overflowed
+        # constantly on the USB mic; blocks of block_s are gathered in the callback instead.
         self._stream = sd.InputStream(device=dev, samplerate=self.samplerate, channels=1, dtype="float32",
-                                      blocksize=int(self.samplerate * self.block_s), callback=self._callback)
+                                      blocksize=0, latency="high", callback=self._callback)
         self._stream.start()
-        log.info("Microphone: %s at %d Hz, event at +%g dB over background", self.name, self.samplerate,
-                 self.noise_event_db)
-
-    def stop(self) -> None:
-        if self._stream:
-            self._stream.stop()
-            self._stream.close()
-            self._stream = None
+        log.info("Microphone: %s at %d Hz (PortAudio), event at +%g dB over background", self.name,
+                 self.samplerate, self.noise_event_db)
 
     def _pick_device(self, sd):
         """``device`` may be an index, part of a name ("USB"), or None for the first input."""
@@ -78,10 +197,14 @@ class Microphone:
             raise RuntimeError(f"no input device found{f' matching {self.device!r}' if self.device else ''}")
         return inputs[0]
 
-    # -- audio thread ----------------------------------------------------------
     def _callback(self, indata, frames, t, status) -> None:
-        rms = float(np.sqrt(np.mean(np.square(indata, dtype=np.float64))))
-        self.feed(20 * np.log10(rms + 1e-9), time.time())
+        self._acc.append(indata[:, 0].astype(np.float64))
+        self._acc_n += frames
+        need = int(self.samplerate * self.block_s)
+        if self._acc_n >= need:
+            data = np.concatenate(self._acc)
+            self._acc, self._acc_n = [data[need:]], len(data) - need
+            self.feed(_rms_db(data[:need]), time.time())
 
     def feed(self, db: float, now: float) -> None:
         """One block's level. Separate from the callback so it can be tested without a mic."""
@@ -135,6 +258,10 @@ class Microphone:
         """The oldest finished noise event not yet collected, else None."""
         with self._lock:
             return self._events.popleft() if self._events else None
+
+
+def _rms_db(x) -> float:
+    return float(20 * np.log10(np.sqrt(np.mean(np.square(x))) + 1e-9))
 
 
 def _energy_mean(dbs: list[float]) -> float | None:

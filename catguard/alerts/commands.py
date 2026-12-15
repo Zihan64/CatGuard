@@ -96,7 +96,7 @@ class CommandListener(threading.Thread):
             self.telegram.send(HELP if cmd == "help" else "Sorry, I did not get that.\n\n" + HELP)
 
     def send_photos(self) -> None:
-        sent = 0
+        sent = taken = 0
         for name, grab in self.cameras.items():
             try:
                 jpeg = grab()
@@ -104,7 +104,11 @@ class CommandListener(threading.Thread):
                 log.info("%s photo failed: %s", name, exc)
                 jpeg = None
             if jpeg:
+                taken += 1
                 sent += self.telegram.send_photo(jpeg, f"{name} · {time.strftime('%H:%M')}")
-        if not sent:
+        if not taken:
             self.telegram.send("No camera picture available right now (cameras off or not detected).")
+        elif sent < taken:
+            self.telegram.send(f"Took {taken} photo(s) but {taken - sent} failed to upload "
+                               "(network to Telegram timed out). Try /photo again.")
         self.monitor.state.add_event(self.monitor.node_id, f"Telegram: photo request ({sent} sent)")

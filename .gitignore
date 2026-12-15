@@ -26,3 +26,7 @@ models/*.txt
 # OS / editors
 .DS_Store
 .vscode/
+
+# Local collection config (has the Telegram token) and hand-made backups
+config/node_a_collect.yaml
+*.bak_*
