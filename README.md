@@ -151,6 +151,8 @@ Each step has a script in `scripts/`; pass it before moving to the next.
 - Rest vs. active from motion energy inside the cat's box (a heuristic; the trained classifier in
   `perception/rest_classifier.py` is not written yet).
 - Breathing rate from video while the cat rests.
+- Which cat is it: a coat-colour match inside the detector's box, for homes with more than one cat
+  (`perception/cat_identity.py`, off until the config lists a profile per cat).
 - Node B → Node A over MQTT (vision, environment, Pi health), with auto-reconnect.
 - Flask dashboard: both live streams, per-node readings, camera aim and tracking controls, IR control,
   event log (including every Telegram send and failure), Telegram test alert. A node that is not running shows as offline.

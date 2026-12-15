@@ -21,6 +21,13 @@ detector:
   person_threshold: 0.6
   threads: 4
 
+identity:               # which cat is it? coat-colour match (catguard/perception/cat_identity.py)
+  enabled: false        # set true in a home with more than one cat
+  white_balance: false  # grey-world correction before measuring
+  cats: []              # one profile per cat, measured with THIS node's camera, e.g.
+                        #   - {name: Captain, dark: 0.45, white: 0.35, warm: 0.02}
+                        # print one with: python -m catguard.perception.cat_identity IMAGE x y w h
+
 activity:
   window_s: 8           # motion window for the resting heuristic
   rest_threshold: 3.0   # mean frame-difference inside the cat box below this = resting
